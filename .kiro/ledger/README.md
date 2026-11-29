@@ -6,21 +6,22 @@ A task commit is a commit whose subject names a spec task as `(spec <name>, task
 
 ## Totals
 
-- Task commits: 53
-- Distinct spec tasks committed: 49
+- Task commits: 57
+- Distinct spec tasks committed: 53
 - Specs with task commits: 9
-- Specs added by `docs(spec)` / `docs(specs)` commits: 8
+- Specs added by `docs(spec)` / `docs(specs)` commits: 9
 
 | Spec | Task commits | Distinct tasks | Tasks | Spec added |
 |---|---:|---:|---|---|
 | agent-harness | 11 | 10 | 1, 2, 3, 4, 4b, 5, 6, 7a, 7b, 8 | - |
 | assembly-joints | 6 | 6 | 1, 2, 3, 4, 5, 6 | 2026-11-20 `6dd0033` |
-| body-fit | 2 | 2 | 1, 2 | 2026-11-26 `f20d432` |
-| design-fidelity | 1 | 1 | 1 | 2026-11-26 `2347fcd` |
+| body-fit | 4 | 4 | 1, 2, 3, 4 | 2026-11-26 `f20d432` |
+| design-fidelity | 2 | 2 | 1, 2 | 2026-11-26 `2347fcd` |
 | english-ui | 2 | 2 | 1, 2 | 2026-11-26 `0d8dc36` |
 | export | 6 | 5 | 1, 2, 3, 4, 5 | 2026-11-20 `a73493d` |
 | hand-manipulation | 14 | 12 | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 | 2026-11-16 `8d08d3c` |
-| workbench-ui | 1 | 1 | 1 | 2026-11-26 `9a92815` |
+| voice | 0 | 0 | - | 2026-11-30 `da72850` |
+| workbench-ui | 2 | 2 | 1, 2 | 2026-11-26 `9a92815` |
 | workspace-v2 | 10 | 10 | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 | 2026-11-15 `78f73af` |
 
 A spec added in some other kind of commit (for example together with the steering files) shows `-` under "Spec added".
@@ -37,6 +38,7 @@ A spec added in some other kind of commit (for example together with the steerin
 | 2026-11-26 | design-fidelity | `2347fcd` | docs(specs): add the design-fidelity spec (hollow shell, honest internals, reference table) |
 | 2026-11-26 | body-fit | `f20d432` | docs(specs): add the body-fit spec (millimetre wrist fit, fit map, fit_to_body) |
 | 2026-11-26 | english-ui | `0d8dc36` | docs(specs): add the english-ui spec (English UI with a language switch) |
+| 2026-11-30 | voice | `da72850` | docs(specs): add the voice spec (talking to the workbench with GPT-Live) |
 
 ## Task commits
 
@@ -95,3 +97,7 @@ A spec added in some other kind of commit (for example together with the steerin
 | 2026-11-27 | body-fit | 1 | `ad2cef1` | feat(fit): add fit maths, inner profiles and ring resize (spec body-fit, task 1) |
 | 2026-11-27 | english-ui | 2 | `2018d2e` | feat(i18n): add the language switch and the model's answer language (spec english-ui, task 2) |
 | 2026-11-28 | body-fit | 2 | `fa194cf` | feat(fit): segment the wrist in the tracking worker (spec body-fit, task 2) |
+| 2026-11-28 | workbench-ui | 2 | `85e8eed` | feat(agent): pull a part out and join parts of one object (spec workbench-ui, task 2) |
+| 2026-11-28 | design-fidelity | 2 | `35a6a12` | feat(agent): add internals rules, detail modes and reference parts (spec design-fidelity, task 2) |
+| 2026-11-28 | body-fit | 3 | `d9fd8b3` | feat(fit): measure the wrist and calibrate with a card (spec body-fit, task 3) |
+| 2026-11-30 | body-fit | 4 | `3093d7a` | feat(fit): wear any object on the wrist with a fit map (spec body-fit, task 4) |
