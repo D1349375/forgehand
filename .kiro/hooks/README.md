@@ -9,7 +9,7 @@ The steering files state the rules; this hook enforces them. It blocks:
 1. Writes that add `.kiro` or a `.kiro/...` path to any `.gitignore` (hackathon eligibility).
 2. Writes to or deletion of `docs/PRIOR_WORK.md` (pre-Kiro work disclosure; only the user edits it).
 3. Reading or writing `.env` and `.env.*`, except `.env.example` (secrets).
-4. `npm run verify:real`, `npm run verify:edit`, or running `scripts/verify-real-*.ts` directly (spends real model quota).
+4. `npm run verify:real`, `npm run verify:edit`, `npm run verify:voice`, running `scripts/verify-real-*.ts` directly, or setting `RUN_LIVE_VOICE` (spends real model quota or money; `verify:voice` and `RUN_LIVE_VOICE` added 2026-11-30 for the `voice` spec, decision 10).
 5. `npx playwright install`, and `npm install <name>`, `npm i <name>`, `npm add`, `pnpm add`, `yarn add`, `bun add` (needs user approval). Plain `npm install` and `npm ci` are allowed.
 6. `git commit`, `push`, `reset`, `checkout` (except `-b` branch creation), `restore`, `stash`, `clean`, `rebase`. `git status`, `diff`, `log` and `show` are allowed.
 

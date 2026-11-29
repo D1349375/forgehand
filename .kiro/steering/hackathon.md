@@ -18,7 +18,7 @@ This project is an entry for the Kiroween 2026 hackathon (Frankenstein category)
 - Commit messages are in English, use conventional commits, and name the spec task when there is one, for example: `feat(agent): add tool registry (spec agent-harness, task 2)`.
 
 ## Quality
-- Every new feature includes unit tests (Vitest). Tests must never call a real model back end; use a fake `ModelProvider`. Only `npm run verify:real` and `npm run verify:edit` may call a real back end, and only when the user asks.
+- Every new feature includes unit tests (Vitest). Tests must never call a real model back end; use a fake `ModelProvider`. Only `npm run verify:real`, `npm run verify:edit` and `npm run verify:voice` (OpenAI GPT-Live, billed per minute) may call a real back end, and only when the user runs them personally.
 - Run `npm run check` (type check + build + unit tests) before saying a task is done, and report the real result.
 - The project must install and run from the README instructions alone, because judges will test it.
 

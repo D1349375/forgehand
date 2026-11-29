@@ -166,6 +166,12 @@ describe('rule 4: real model quota', () => {
       'FOO=1 npm run verify:real',
       'echo $(npm run verify:real)',
       'Invoke-Expression "npm run verify:real"',
+      // voice spec, decision 10: the opt-in GPT-Live check spends money.
+      'npm run verify:voice',
+      'pnpm verify:voice',
+      'npx tsx scripts/verify-real-voice.ts',
+      '$env:RUN_LIVE_VOICE=1; npx playwright test tests/e2e/live-voice.spec.ts',
+      'RUN_LIVE_VOICE=1 npx playwright test tests/e2e/live-voice.spec.ts',
     ]) {
       expectDenied(sh(c), 'model-quota');
     }
@@ -187,6 +193,8 @@ describe('rule 4: real model quota', () => {
       'git log --grep=verify:real',
       'echo "run npm run verify:real yourself"',
       'Set-Content notes.md "npm run verify:real"',
+      'grep -n "verify:voice" package.json',
+      'npx playwright test tests/e2e/voice.spec.ts',
     ]) {
       expectAllowed(sh(c));
     }

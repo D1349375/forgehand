@@ -26,9 +26,10 @@ npm run test:e2e   # playwright test — e2e (tests/e2e); run `npx playwright in
 npm run check      # build + unit tests
 npm run verify:real   # calls the selected model back end on purpose (uses quota)
 npm run verify:edit   # real-CLI edit verification (uses quota)
+npm run verify:voice  # real GPT-Live voice check (spends money; needs --confirm; the user runs it)
 ```
 
 ## Test conventions
 - **Unit tests (Vitest)** run in Node, `maxWorkers: 1`, `isolate: false`. They inject a fake `ModelProvider` and never call a real model. Validate against `shared` schemas.
 - **E2E tests (Playwright)** use a fake camera (`--use-fake-ui-for-media-stream`) and route interception for `/api/*`, but render the real Three.js WebGL scene (SwiftShader by default; `PLAYWRIGHT_GPU=1` opts into real GPU). `RUN_LIVE_CLI=1` opts into a real model service.
-- `verify:real` / `verify:edit` are the only scripts that call a real back end; they write JSON to `artifacts/`.
+- `verify:real` / `verify:edit` / `verify:voice` are the only scripts that call a real back end; they write JSON to `artifacts/`. Only the user runs them.

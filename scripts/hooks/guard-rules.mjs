@@ -22,7 +22,7 @@ const RULES = {
   'gitignore-kiro': `${PREFIX} (rule 1): adding .kiro to a .gitignore disqualifies the Kiroween entry, so the .kiro folder must stay tracked.`,
   'prior-work': `${PREFIX} (rule 2): docs/PRIOR_WORK.md is the pre-Kiro work disclosure and only the user may edit or delete it.`,
   'env-file': `${PREFIX} (rule 3): .env files hold secrets and must not be read or written, so use .env.example for documentation.`,
-  'model-quota': `${PREFIX} (rule 4): verify:real and verify:edit spend real model quota, so ask the user to run them personally.`,
+  'model-quota': `${PREFIX} (rule 4): verify:real, verify:edit and verify:voice spend real model quota or money, so ask the user to run them personally.`,
   install: `${PREFIX} (rule 5): downloading browsers or adding packages needs the user's approval, so ask first (plain npm install and npm ci are allowed).`,
   'git-guard': `${PREFIX} (rule 6): this git command is run by the reviewer or can destroy work, so do not run it (git status, diff, log and show are allowed).`,
 };
@@ -370,7 +370,7 @@ function checkTokens(tokensIn, depth) {
   }
 
   if (PACKAGE_MANAGERS.has(name)) {
-    if (args.some((a) => /^verify:(real|edit)$/i.test(a))) return deny('model-quota');
+    if (args.some((a) => /^verify:(real|edit|voice)$/i.test(a))) return deny('model-quota');
     if (args.some((a) => VERIFY_SCRIPT_RE.test(a))) return deny('model-quota');
     const vf = VALUE_FLAGS[name];
     const p = firstPositional(args, vf);
@@ -422,6 +422,8 @@ export function checkShell(command, depth = 0) {
     const r = checkShell(m[1], depth + 1);
     if (r) return r;
   }
+  // The opt-in GPT-Live check (voice spec, decision 10) runs only with RUN_LIVE_VOICE set; setting it spends money.
+  if (/(^|[\s;&|("'])(\$env:)?RUN_LIVE_VOICE\s*=/i.test(command)) return deny('model-quota');
   // The text being appended may sit in an earlier pipeline segment, so test the whole line.
   if (staticWrite(command, PRIOR_WORK_TARGET)) return deny('prior-work');
   if ((gitignoreWritten || staticWrite(command, GITIGNORE_TARGET)) && /\.kiro/i.test(command)) return deny('gitignore-kiro');
