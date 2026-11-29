@@ -1,8 +1,11 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { BufferGeometry } from 'three';
 import { assemblyOf } from '../shared/assembly';
 import { realignJoint } from '../shared/contact';
 import { demoModel } from '../shared/demo';
+import { demoBraceletModel } from '../shared/demo-bracelet';
+import { DEMO_TEXT } from '../shared/i18n/demo-bracelet';
+import { FIT_UI } from '../shared/i18n/fit';
 import { applyEditPlan, describeChanges, editConflicts, EditError, EditResultSchema, validateEditPlan, type EditPlan, type EditResult } from '../shared/edit';
 import { newJoint, recommendJoint } from '../shared/joint-rules';
 import type { Joint } from '../shared/joint';
@@ -27,11 +30,16 @@ import {
 import { JOINT_NOTICES } from './joints/labels';
 import { mouseJoinStep, previewPoses, type MouseJoinEvent, type MouseJoinState } from './joints/mouse-join';
 import { loadPrinterProfile, savePrinterProfile } from './joints/printer-store';
-import { useArmTracking, type ArmTrackingStatus } from './try-on/useArmTracking';
+import { useArmTracking } from './try-on/useArmTracking';
+import { AdjustBadge } from './fit/AdjustBadge';
 import { CardGuide } from './fit/CardGuide';
-import { FitPanel, type FitPanelState } from './fit/FitPanel';
+import { fitDebugRequested } from './fit/FitDebug';
+import { FitSession } from './fit/FitSession';
+import { pictureSide } from './fit/placement';
 import { createFitStore } from './fit/store';
 import { useBodyFit } from './fit/useBodyFit';
+import type { AdjustBadgeHandle } from './fit/useWearing';
+import type { BodyView } from './fit/wear-view';
 import { HandOverlay, type HandOverlayHandle } from './hands/HandOverlay';
 import { handGate, initialSpeedState, parseLossMs, parseMinFps, speedStep, type SpeedState } from './hands/gate';
 import { HandDebugPanel, handDebugRequested } from './hands/HandDebugPanel';
@@ -67,15 +75,6 @@ const TRANSFORM_NOTICE = {
   rotate: '已旋轉零件，可按「復原」回到上一步。',
   both: '已移動並旋轉零件，可按「復原」回到上一步。',
 } as const;
-const armStatusText: Record<ArmTrackingStatus, string> = {
-  off: '正在開啟攝影機。',
-  loading: '正在載入手部追蹤模型（第一次約 20–30 秒）。',
-  searching: '讓手掌和手腕入鏡；手肘也入鏡時，前臂方向更準。',
-  tracking: '護臂已對齊。試著翻掌或移動前臂。',
-  'load-error': '無法載入手部追蹤模型。請確認網路連線，結束後重新開啟試戴。',
-  'track-error': '視訊追蹤已中斷。請結束後重新開啟試戴。',
-};
-
 declare global { interface Window { __forgehandScene?: SceneHandle | null } }
 
 /** The export dialog and everything behind it (fflate, the CSG module, the GLB writer) load only when the dialog first opens. */
@@ -166,13 +165,28 @@ export default function App() {
       setSlow(speed.current.slow);
     },
   });
-  const armTracking = useArmTracking(tracking.source, tracking.status, tryOnActive);
+  // The hand the user chose to wear on (the panel's switch), as the side in the picture; the page renders again only when the choice changes.
+  const sidePreference = useSyncExternalStore(fitStore.subscribe, () => fitStore.snapshot().sidePreference);
+  const armTracking = useArmTracking(tracking.source, tracking.status, tryOnActive, sidePreference === 'auto' ? null : pictureSide(sidePreference, mirrored));
   const bodyFit = useBodyFit({ store: fitStore, source: tracking.source, enabled: tryOnActive, videoRef, mirrored });
   useEffect(() => { if (!tryingOn) fitStore.reset(); }, [tryingOn, fitStore]);
   useEffect(() => { if (camera !== 'on') fitStore.setSegmenter('idle'); }, [camera, fitStore]);
-  const fitState: FitPanelState = !tryingOn ? 'off' : camera !== 'on' ? 'loading'
-    : armTracking.status === 'tracking' ? 'worn' : armTracking.status === 'load-error' || armTracking.status === 'track-error' ? 'error'
-    : armTracking.status === 'searching' ? 'searching' : 'loading';
+  /** What the scene draws on the wrist: the latest arm sample and the worn object, which the fit session writes into it (session state, never the workspace). */
+  const bodyView = useRef<BodyView>({ sample: armTracking.sample, worn: null }).current;
+  const adjustBadge = useRef<AdjustBadgeHandle>(null);
+  const fitDebug = fitDebugRequested(window.location.search);
+  /** The worn object (R2): the active object when fitting starts, another one by the panel's choice. Fitting ends when it is removed (R3). */
+  const [wornId, setWornId] = useState<string | null>(null);
+  const [demoKind, setDemoKind] = useState<'concept' | 'bracelet'>('concept');
+  useEffect(() => {
+    if (!tryingOn) { if (wornId !== null) setWornId(null); return; }
+    if (wornId === null) { if (active) { fitStore.resetWorn(); setWornId(active.id); } return; }
+    if (!workspace.objects.some(object => object.id === wornId)) { setWornId(null); setTryingOn(false); }
+  }, [tryingOn, wornId, active?.id, workspace.objects, fitStore]);
+  function wearObject(objectId: string) {
+    fitStore.resetWorn();
+    setWornId(objectId);
+  }
   const overlayRef = useRef<HandOverlayHandle>(null);
   const handControlOn = camera === 'on' && handsOn;
   const sceneRef = useRef<SceneHandle>(null);
@@ -486,7 +500,7 @@ export default function App() {
   function loadDemo() {
     if (agentActive) return;
     invalidateRequest(); setError(''); setRenderError(''); setTiming(null); setEditSummary(null); setClarify('');
-    if (!addNewObject({ model: demoModel, source: 'demo', providerModel: '本機示範資料', startedAt: null })) return;
+    if (!addNewObject({ model: demoKind === 'bracelet' ? demoBraceletModel(lang) : demoModel, source: 'demo', providerModel: '本機示範資料', startedAt: null })) return;
     setMode('edit');
     setMessage('已載入預先建立的示範模型，這不是 AI 生成結果。');
   }
@@ -823,7 +837,7 @@ export default function App() {
           <div className="viewport-shade" />
           <SceneViewport ref={sceneRef} objects={workspace.objects} activeObjectId={workspace.activeObjectId} selectedIds={selected} transformMode={agentActive || mouseJoin.step !== 'off' ? null : transformMode} explode={explode}
             joints={workspace.joints} marks={marks} showJoints={showJoints} joinPreview={joinPreview} printPreview={printPreviewProp}
-            tryOn={tryOnActive ? armTracking.sample : undefined}
+            bodyView={tryOnActive ? bodyView : undefined}
             onPick={pick} onTransform={onTransform} onObjectMove={onObjectMove} workspace={workspace} onAssemble={onAssemble}
             onError={message => {
               setRenderError(message); setMessage('3D 顯示未完成，已保留上一個成功模型。');
@@ -841,8 +855,9 @@ export default function App() {
             if (first) setMessage(item.source === 'demo' ? '示範模型已就緒。可拖曳旋轉、滾輪縮放，點擊零件即可選取。' : '3D 草案已建立。請旋轉檢查主要結構與分件，點擊零件即可選取。');
           }} />
           {tryOnActive && <CardGuide bodyFit={bodyFit} />}
+          {tryOnActive && <AdjustBadge ref={adjustBadge} />}
           {handControlOn && <HandOverlay ref={overlayRef} />}
-          <div className="stage-label"><span className="tiny-cross">＋</span>{tryingOn ? '護臂試戴' : '虛擬展示位置'}<span>{tryingOn ? '' : 'CONCEPT / 01'}</span></div>
+          <div className="stage-label"><span className="tiny-cross">＋</span>{tryingOn ? FIT_UI[lang].panel.stageLabel : '虛擬展示位置'}<span>{tryingOn ? '' : 'CONCEPT / 01'}</span></div>
           {!active && !tryingOn && <div className="empty-scene"><div className="reticle"><span /><i /></div><h2>讓第一個想法成形</h2><p>描述物件的外形、顏色與組成，<br />在這裡旋轉檢視立體概念。</p><button className="button ghost" onClick={loadDemo} disabled={agentActive || atLimit}>載入示範模型</button></div>}
           {active && <div className="model-caption"><span className="eyebrow">{sourceLabel}</span><h2 data-testid="model-name">{active.model.name}</h2><span>{active.model.parts.length} 個實際零件 · 概念草案{single ? ` · 已選取 ${single.name}` : selectedParts.length > 1 ? ` · 已選取 ${selectedParts.length} 個零件` : ''}{workspace.objects.length > 1 ? ` · 工作區 ${workspace.objects.length} 個物件` : ''}</span></div>}
           <div className="orientation" aria-hidden="true"><span>Y</span><i />X <b>Z</b></div>
@@ -851,8 +866,9 @@ export default function App() {
         <div className="stage-toolbar">
           <div className="button-group">
             <button className="button" onClick={() => camera === 'off' ? void startCamera() : stopCamera()}>{camera === 'off' ? '開啟攝影機' : camera === 'starting' ? '取消開啟' : '關閉攝影機'}</button>
-            <button className={`button ${tryingOn ? 'active' : ''}`} type="button" aria-pressed={tryingOn} disabled={(camera === 'starting' && !tryingOn) || agentActive} onClick={toggleTryOn}>
-              {tryingOn ? '結束護臂試戴' : '護臂試戴'}
+            <button className={`button ${tryingOn ? 'active' : ''}`} type="button" aria-pressed={tryingOn} disabled={(camera === 'starting' && !tryingOn) || agentActive}
+              onClick={toggleTryOn}>
+              {FIT_UI[lang].panel.toggle}
             </button>
             {camera === 'on' && <button className={`button ${handsOn ? 'active' : ''}`} type="button" aria-pressed={handsOn} onClick={() => setHandsOn(on => !on)}>手勢</button>}
             {camera === 'on' && <button className={`button ${cameraHidden ? 'active' : ''}`} type="button" aria-pressed={cameraHidden} onClick={() => setCameraHidden(hidden => !hidden)}>隱藏鏡頭畫面</button>}
@@ -862,7 +878,7 @@ export default function App() {
         </div>
         {handControlOn && handControl.status.state !== 'hidden' && <p className={`notice hand-status ${['error', 'slow'].includes(handControl.status.state) ? 'warning' : ''}`} role="status" data-testid="hand-status" data-state={handControl.status.state}>{handControl.status.text}</p>}
         {handControlOn && handDebug && <HandDebugPanel source={tracking.source} debug={handControl.debug} minFps={minFps} lossMs={lossMs} />}
-        {tryingOn && <p className={`notice ${armTracking.status.endsWith('-error') ? 'warning' : ''}`} role="status" data-testid="try-on-status" data-state={armTracking.status}>{armStatusText[armTracking.status]}
+        {tryingOn && <p className={`notice ${armTracking.status.endsWith('-error') ? 'warning' : ''}`} role="status" data-testid="try-on-status" data-state={armTracking.status}>{armTracking.status === 'tracking' && !wornId ? FIT_UI[lang].status.noObject : FIT_UI[lang].status[armTracking.status]}
           {armTracking.stats && <span className="small-muted" data-testid="try-on-stats"> · {armTracking.stats.delegate} · 每秒 {armTracking.stats.fps.toFixed(0)} 幀 · 辨識 {armTracking.stats.inferenceMs.toFixed(0)} ms · 偵測到手 {armTracking.stats.handFps.toFixed(0)}／對齊 {armTracking.stats.armFps.toFixed(0)} 次每秒{armTracking.stats.source && ` · 前臂依${armTracking.stats.source === 'elbow' ? '手肘' : '手部方向'}`}</span>}</p>}
         {active && <div className="explode-toolbar"><button type="button" className={`button ${explode > 0 ? 'active' : ''}`} aria-pressed={explode > 0} disabled={agentActive} onClick={() => setExplodeAmount(explode > 0 ? 0 : 1)}>{explode > 0 ? '收回爆炸圖' : '爆炸圖'}</button>
           <label className="explode-slider"><span>拆開程度</span><input type="range" min={0} max={100} step={1} value={Math.round(explode * 100)} aria-label="拆開程度" disabled={agentActive} onChange={event => setExplodeAmount(Number(event.target.value) / 100)} /><output>{Math.round(explode * 100)}%</output></label>
@@ -875,7 +891,9 @@ export default function App() {
         {exportRequest && <Suspense fallback={<p className="notice" role="status">正在載入匯出功能…</p>}>
           <ExportDialog workspace={workspace} printer={printer} request={exportRequest} viewDirection={() => sceneRef.current?.viewDirection() ?? null} onClose={() => setExportRequest(null)} />
         </Suspense>}
-        {tryingOn && <FitPanel store={fitStore} bodyFit={bodyFit} state={fitState} objectName={active?.model.name ?? null} onClose={toggleTryOn} />}
+        {tryingOn && <FitSession store={fitStore} bodyFit={bodyFit} workspace={workspace} wornId={wornId} onWornChange={wearObject} armStatus={armTracking.status}
+          cameraOn={camera === 'on'} pictureSide={armTracking.side} mirrored={mirrored} source={tracking.source} sample={armTracking.sample} videoRef={videoRef}
+          badge={adjustBadge} bodyView={bodyView} debug={fitDebug} onClose={toggleTryOn} />}
         <AgentPanel agent={agent} disabled={Boolean(busy)} />
         <section className="panel prompt-panel">
           <DetailModeSwitch value={detailMode} onChange={changeDetailMode} disabled={agentActive} />
@@ -897,7 +915,7 @@ export default function App() {
           {editSummary && <div className="notice success" data-testid="edit-summary"><strong>已修改：{editSummary.changes}</strong><p>{editSummary.explanation}</p></div>}
           {conflict && <div className="approximation" data-testid="edit-conflict"><h3>修改衝突</h3><p>你在等待期間手動調整了：{conflict.parts.map(part => part.name).join('、')}。AI 的修改是根據調整前的模型產生的。</p><button className="button primary" disabled={agentActive} onClick={() => applyEdit(conflict.result.plan, conflict.result, conflict.startedAt, conflict.objectId)}>套用 AI 修改</button><button className="text-button" disabled={agentActive} onClick={() => { setConflict(null); setMessage('已保留你的手動調整，未套用這次 AI 修改。'); }}>保留手動調整</button></div>}
           {pending && <div className="approximation"><h3>近似方案待確認</h3><p>{pending.result.design.explanation}</p><ul>{pending.result.design.model?.assumptions.map((a, i) => <li key={i}>{a}</li>)}</ul><button className="button primary" disabled={agentActive || atLimit} onClick={() => { applyResult(pending.result, pending.startedAt); setPending(null); }}>接受近似並建立</button><button className="text-button" disabled={agentActive} onClick={() => { setPending(null); setMessage('已取消近似方案，上一個成功模型仍可操作。'); }}>取消近似</button></div>}
-          <div className="service-status"><span className={`status-dot ${service?.configured ? 'connected' : 'unavailable'}`} /><div><strong>{service ? providerLabel(service.provider) : '本機服務未連線'}</strong><span>{service?.configured ? service.model : service?.reason || '尚未設定，請依 README 準備登入或金鑰。'}</span></div><button className="text-button" onClick={() => void refreshService()}>重新檢查</button></div><button className="text-button demo-link" onClick={loadDemo} disabled={agentActive || atLimit}>載入示範模型 <span>非 AI 生成</span></button>
+          <div className="service-status"><span className={`status-dot ${service?.configured ? 'connected' : 'unavailable'}`} /><div><strong>{service ? providerLabel(service.provider) : '本機服務未連線'}</strong><span>{service?.configured ? service.model : service?.reason || '尚未設定，請依 README 準備登入或金鑰。'}</span></div><button className="text-button" onClick={() => void refreshService()}>重新檢查</button></div><select className="demo-picker" aria-label={DEMO_TEXT[lang].picker.label} value={demoKind} disabled={agentActive} onChange={event => setDemoKind(event.target.value as 'concept' | 'bracelet')}><option value="concept">{DEMO_TEXT[lang].picker.concept}</option><option value="bracelet">{DEMO_TEXT[lang].picker.bracelet}</option></select><button className="text-button demo-link" onClick={loadDemo} disabled={agentActive || atLimit}>載入示範模型 <span>非 AI 生成</span></button>
         </section>
         {active && <ObjectPanel objects={workspace.objects} activeObjectId={workspace.activeObjectId} disabled={agentActive} error={objectError}
           onActivate={activateObject} onRename={renameObjectTo} onTransform={moveObject} onRemove={deleteObject} onMaterial={setObjectMaterial} />}

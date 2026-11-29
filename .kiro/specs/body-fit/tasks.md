@@ -21,7 +21,7 @@ Rules for every item, whichever way it is started:
   - Full instructions: the "Task 2" section below.
 - [x] 3. Scale sources, card calibration and the measuring panel
   - Full instructions: the "Task 3" section below.
-- [ ] 4. Wearing any object, adjusting by hand, stability and the fit map
+- [x] 4. Wearing any object, adjusting by hand, stability and the fit map
   - Full instructions: the "Task 4" section below.
 - [ ] 5. Looks worn: occlusion by the real arm, contact shadow, light from the video
   - Full instructions: the "Task 5" section below.
@@ -171,7 +171,7 @@ The fit panel with its scale source, the guided wrist measurement (width, thickn
 
 ## Task 4 — Wearing any object, adjusting by hand, stability and the fit map
 
-`[ ]` · P0 · R1–R4, R6, R29–R46, R53, R54, R56, R57, R74, R75, R112
+`[x]` · P0 · R1–R4, R6, R29–R46, R53, R54, R56, R57, R74, R75, R112
 
 The user's own object (and its joined objects) is worn on the wrist at true size, placed near the wrist bone, moved and tilted by the other hand or the panel, kept stable, and coloured with the fit map; the numbers and the fit dial appear in the panel; the stand-in cuff is retired; the demo bracelet exists.
 

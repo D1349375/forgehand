@@ -7,8 +7,7 @@ import { localFace } from '../../shared/contact';
 import type { FaceId, Joint } from '../../shared/joint';
 import type { ModelSpec } from '../../shared/model';
 import type { ObjectTransform, Workspace } from '../../shared/workspace';
-import type { ArmSample } from '../try-on/arm-pose';
-import { createArmPreview } from './arm-preview';
+import { createWearView, DEFAULT_BACK_OPACITY, type BodyView, type WearView } from '../fit/wear-view';
 import { computeExplosion, groupProgress, worldMatrices } from './explode';
 import type { AssembleSession, GrabSession, HoldSession, OrbitSession } from '../hands/controller';
 import type { Point } from '../hands/types';
@@ -57,7 +56,12 @@ interface Props {
   transformMode?: TransformMode;
   /** Exploded-view amount 0 (assembled) … 1 (fully exploded) of the active object; display only, animated toward this value. */
   explode?: number;
-  tryOn?: { readonly current: ArmSample | null };
+  /**
+   * Body fit: the arm sample the worn object follows and the worn object itself, read on every frame (the object is a mutable field, so
+   * a placement drag does not render the page). While it is set, the worn objects are hidden on the stage and drawn on the wrist instead;
+   * the workspace and the object transforms are not touched (R4).
+   */
+  bodyView?: BodyView;
   onPick?: (objectId: string | null, partId: string | null, additive: boolean) => void;
   /** `kind` is the gizmo's mode, or for a hand grab what changed: a move, a turn or both (requirement 97). */
   onTransform?: (objectId: string, partId: string, position: Vector, rotation: Vector, kind: 'translate' | 'rotate' | 'both') => void;
@@ -140,6 +144,8 @@ interface View {
   handJoin: { key: string; glow: PartMarks[]; label: Vector } | null;
   /** The printable mesh of the print preview and the surface it hides. */
   printed: { objectId: string; partId: string; group: THREE.Group; hidden: THREE.Object3D | null } | null;
+  /** Objects that are worn (body fit) and so not shown on the stage; they cannot be picked either. */
+  worn: ReadonlySet<string>;
   reset: () => void;
   invalidate: () => void;
 }
@@ -222,7 +228,7 @@ function hitsAt(current: View, point: Point): SurfaceHit[] {
     let node: THREE.Object3D | null = hit.object;
     while (node && typeof node.userData.partId !== 'string') node = node.parent;
     const objectId = objectIdOf(node);
-    if (!node || !objectId) continue;
+    if (!node || !objectId || current.worn.has(objectId)) continue;
     const key = JSON.stringify([objectId, node.userData.partId]);
     if (seen.has(key)) continue;
     seen.add(key);
@@ -749,6 +755,8 @@ export const SceneViewport = forwardRef<SceneHandle, Props>(function SceneViewpo
     renderer.domElement.dataset.testid = 'scene-canvas';
     renderer.domElement.dataset.selectedIds = '';
     renderer.domElement.dataset.armPreview = 'hidden';
+    renderer.domElement.dataset.fitWorn = '';
+    renderer.domElement.dataset.stageHidden = '';
     renderer.domElement.dataset.objectCount = '0';
     renderer.domElement.dataset.activeObjectId = '';
     renderer.domElement.dataset.objectJson = '[]';
@@ -802,7 +810,7 @@ export const SceneViewport = forwardRef<SceneHandle, Props>(function SceneViewpo
     });
     const current: View = { scene, camera, controls, gizmo, renderer, objects: objectsGroup, entries: new Map(), surfaces: [], raycaster: new THREE.Raycaster(),
       mouseBusy: false, grab: null, holds: new Set(), activeId: null, viewChanged: false, explodeShown: 0,
-      markNodes: new Map(), previewed: new Set(), cue: null, handJoin: null, printed: null, reset: () => fit(), invalidate };
+      markNodes: new Map(), previewed: new Set(), cue: null, handJoin: null, printed: null, worn: new Set(), reset: () => fit(), invalidate };
     renderer.domElement.dataset.explode = '0.000';
     view.current = current;
     const resize = () => {
@@ -849,7 +857,13 @@ export const SceneViewport = forwardRef<SceneHandle, Props>(function SceneViewpo
     };
     renderer.domElement.addEventListener('pointerdown', pointerDown);
     renderer.domElement.addEventListener('pointerup', pointerUp);
-    let armPreview: ReturnType<typeof createArmPreview> | undefined;
+    let wearView: WearView | undefined;
+    let wornKey = '';
+    let wornEntries: Map<string, Entry> | null = null;
+    // Cost of the worn view on the main thread, averaged over half a second, for the debug line (design 4.4).
+    let wearMs = 0;
+    let wearFrames = 0;
+    let wearReported = performance.now();
     let lastFrame = performance.now();
     renderer.setAnimationLoop(() => {
       const now = performance.now();
@@ -863,19 +877,46 @@ export const SceneViewport = forwardRef<SceneHandle, Props>(function SceneViewpo
         if (wasAssembled || current.explodeShown === 0) syncSelection();
       }
       const changed = controls.update();
-      const tryOn = callbacks.current.tryOn;
-      if (!armPreview && tryOn?.current) {
-        // `?armBack=0..1` compares how much of the cuff's far side shows through the arm.
-        const back = Number(new URLSearchParams(window.location.search).get('armBack'));
-        armPreview = createArmPreview(Number.isFinite(back) && new URLSearchParams(window.location.search).has('armBack') ? { backOpacity: THREE.MathUtils.clamp(back, 0, 1) } : {});
+      const bodyView = callbacks.current.bodyView;
+      // Body fit: the worn objects are not drawn on the stage while they are worn (R4); display only, the workspace is untouched.
+      const worn = bodyView?.worn ?? null;
+      const key = worn ? worn.objects.map(entry => entry.objectId).join(',') : '';
+      if (key !== wornKey || wornEntries !== current.entries) {
+        wornKey = key;
+        wornEntries = current.entries;
+        current.worn = new Set(key ? key.split(',') : []);
+        for (const [id, entry] of current.entries) entry.root.visible = !current.worn.has(id);
+        renderer.domElement.dataset.stageHidden = key;
+        renderer.domElement.dataset.fitWorn = worn?.rootId ?? '';
+        needsRender = true;
       }
-      const armChanged = armPreview?.update(tryOn?.current ?? null, Boolean(tryOn), now);
+      if (!wearView && bodyView?.sample.current) {
+        // `?armBack=0..1` compares how much of the object's far side shows through the arm.
+        const back = Number(new URLSearchParams(window.location.search).get('armBack'));
+        wearView = createWearView(Number.isFinite(back) && new URLSearchParams(window.location.search).has('armBack') ? { backOpacity: THREE.MathUtils.clamp(back, 0, 1) } : { backOpacity: DEFAULT_BACK_OPACITY });
+      }
+      const wearStart = performance.now();
+      wearView?.setWorn(worn);
+      const armChanged = wearView?.update(bodyView?.sample.current ?? null, Boolean(bodyView), now);
       if (!needsRender && !changed && !armChanged) return;
       renderer.domElement.dataset.cameraPosition = camera.position.toArray().map((value) => value.toFixed(4)).join(',');
       renderer.domElement.dataset.cameraTarget = controls.target.toArray().map((value) => value.toFixed(4)).join(',');
       renderer.render(scene, camera);
-      armPreview?.render(renderer);
-      renderer.domElement.dataset.armPreview = armPreview?.opacity ? 'visible' : 'hidden';
+      wearView?.render(renderer);
+      renderer.domElement.dataset.armPreview = wearView?.opacity ? 'visible' : 'hidden';
+      if (wearView) {
+        wearMs += performance.now() - wearStart;
+        wearFrames++;
+        if (now - wearReported >= 500) {
+          const data = renderer.domElement.dataset;
+          data.fitMs = (wearMs / wearFrames).toFixed(1);
+          const spread = wearView.anchor.scale.relativeSpread();
+          data.fitScaleSpread = spread === null ? '-' : (spread * 100).toFixed(1);
+          const jitter = wearView.anchor.jitterMm(2000);
+          data.fitJitter = jitter === null ? '-' : jitter.toFixed(2);
+          wearMs = 0; wearFrames = 0; wearReported = now;
+        }
+      }
       needsRender = false;
     });
     return () => {
@@ -893,7 +934,7 @@ export const SceneViewport = forwardRef<SceneHandle, Props>(function SceneViewpo
       gizmo.detach();
       gizmo.dispose();
       controls.dispose();
-      armPreview?.dispose();
+      wearView?.dispose();
       if (current.cue) disposeCue(current.cue);
       disposeObject(scene);
       renderer.dispose();

@@ -5,6 +5,7 @@ import { ArmTracker, type ArmPose, type HandLandmarks, type TrackingDelegate } f
 import {
   cardFactor, cardGuide, findCardEdges, guideInsideFrame, type CardDetection, type CardEdges, type CardFactor, type CardGuide, type PixelImage,
 } from './card';
+import { poseHand } from './anchor';
 import { initialCadence, segmentPlan, type CadenceState } from './cadence';
 import { frameToMask, wristCrop, type Point } from './mask';
 import {
@@ -93,19 +94,8 @@ export interface FitEngineOptions {
   clock?: () => number;
 }
 
-/** The hand of `frame` that belongs to `pose`: the one whose wrist is nearest to the pose's wrist. */
-export function poseHand(frame: Pick<TrackedFrame, 'hands' | 'width' | 'height'>, pose: Pick<ArmPose, 'wrist'>): HandLandmarks | null {
-  const aspect = frame.width / frame.height;
-  let best: HandLandmarks | null = null;
-  let bestDistance = Infinity;
-  for (const hand of frame.hands) {
-    const wrist = hand.points[0];
-    if (!wrist) continue;
-    const distance = Math.hypot((wrist.x - 0.5) * aspect - pose.wrist.x, 0.5 - wrist.y - pose.wrist.y);
-    if (distance < bestDistance) { best = hand; bestDistance = distance; }
-  }
-  return best;
-}
+/** The hand of `frame` that belongs to `pose`: the one whose wrist is nearest to the pose's wrist (moved to `anchor.ts` in Task 4). */
+export { poseHand };
 
 /** The unit direction in frame pixels (y down) from the wrist toward the hand: the arm pose's local y axis, flattened onto the image. */
 export function distalOf(pose: Pick<ArmPose, 'orientation'>): Point | null {

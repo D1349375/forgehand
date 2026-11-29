@@ -1,4 +1,7 @@
-import type { Calibration, ClearanceChoice, Measured, ProfileSlice, ScaleSource, WristMeasurement } from '../../shared/body';
+import {
+  DEFAULT_PLACEMENT, type Calibration, type ClearanceChoice, type Closure, type Measured, type Placement, type ProfileSlice, type RingChoice, type ScaleSource,
+  type WristMeasurement,
+} from '../../shared/body';
 import { scaleProfile, wristEllipse, type WristEllipse } from '../../shared/fit';
 import {
   CLEARANCE_CUSTOM_MAX_MM, CLEARANCE_CUSTOM_MIN_MM, CLEARANCE_PRESETS_MM, DEFAULT_CLEARANCE_PRESET, DEFAULT_THICKNESS_RATIO,
@@ -6,6 +9,7 @@ import {
 } from '../../shared/fit-constants';
 import type { ArmSide, SegmentCrop, SegmenterState } from '../try-on/arm-pose';
 import type { StepKind, StepSlice } from './measure';
+import { clampPlacement } from './placement';
 
 /**
  * The session store of body fit (design 7): what the user measured, calibrated and typed. A plain mutable store with
@@ -25,6 +29,9 @@ export type TapeKey = 'circumferenceMm' | 'widthMm' | 'thicknessMm';
 export interface TapeValues { circumferenceMm: number | null; widthMm: number | null; thicknessMm: number | null }
 export type SegmenterStatus = 'idle' | SegmenterState;
 
+/** The user's choice of the worn hand, as the true side of the arm: the panel's switch (R31). `auto` follows the first hand the tracker finds. */
+export type SidePreference = 'auto' | ArmSide;
+
 export interface FitState {
   /** The worn arm's side, chosen when the first arm pose is placed; null until then. */
   side: ArmSide | null;
@@ -33,6 +40,11 @@ export interface FitState {
   tape: TapeValues;
   clearance: ClearanceChoice;
   segmenter: SegmenterStatus;
+  /** Task 4, wearing: where the object sits on the wrist (R35), how its ring closes (R47) and which part is its ring (R29). Session state, never the workspace. */
+  placement: Placement;
+  closure: Closure;
+  ring: RingChoice | null;
+  sidePreference: SidePreference;
 }
 
 export const initialFitState = (): FitState => ({
@@ -42,6 +54,10 @@ export const initialFitState = (): FitState => ({
   tape: { circumferenceMm: null, widthMm: null, thicknessMm: null },
   clearance: { preset: DEFAULT_CLEARANCE_PRESET, mm: CLEARANCE_PRESETS_MM[DEFAULT_CLEARANCE_PRESET] },
   segmenter: 'idle',
+  placement: { ...DEFAULT_PLACEMENT },
+  closure: 'closed',
+  ring: null,
+  sidePreference: 'auto',
 });
 
 // ---------------------------------------------------------------------------
@@ -182,6 +198,15 @@ export interface FitStore {
   setClearancePreset(preset: 'snug' | 'comfort' | 'loose'): void;
   setClearanceCustom(mm: number): void;
   setSegmenter(state: SegmenterStatus): void;
+  /** Sets the placement (values are brought into their ranges, R35); a placement change is never a workspace change or an undo step (R3, R36). */
+  setPlacement(placement: Placement): void;
+  /** 回到預設位置: no slide, no tilt, no roll. */
+  resetPlacement(): void;
+  setClosure(closure: Closure): void;
+  setRing(ring: RingChoice | null): void;
+  setSidePreference(preference: SidePreference): void;
+  /** A new worn object: the placement, the ring choice and the closure go back to their defaults. Measurements stay. */
+  resetWorn(): void;
   /** Ends the session: measurements, calibration, tape and clearance go back to their defaults. The segmenter state stays: it belongs to the worker. */
   reset(): void;
 }
@@ -192,8 +217,9 @@ export function createFitStore(): FitStore {
   const listeners = new Set<() => void>();
   const segment: { current: SegmentCrop | null } = { current: null };
   const set = (next: FitState) => {
+    // `derive` reads only these four, so a change of the placement or the clearance keeps the derived measurement (and its identity).
+    if (next.steps !== state.steps || next.calibration !== state.calibration || next.tape !== state.tape || next.side !== state.side) cached = null;
     state = next;
-    cached = null;
     for (const listener of [...listeners]) listener();
   };
   return {
@@ -211,6 +237,16 @@ export function createFitStore(): FitStore {
     setClearancePreset(preset) { set({ ...state, clearance: { preset, mm: CLEARANCE_PRESETS_MM[preset] } }); },
     setClearanceCustom(mm) { set({ ...state, clearance: { preset: 'custom', mm: Math.min(CLEARANCE_CUSTOM_MAX_MM, Math.max(CLEARANCE_CUSTOM_MIN_MM, mm)) } }); },
     setSegmenter(next) { if (next !== state.segmenter) set({ ...state, segmenter: next }); },
+    setPlacement(placement) {
+      const next = clampPlacement(placement);
+      const now = state.placement;
+      if (next.slideMm !== now.slideMm || next.tiltDeg !== now.tiltDeg || next.rollDeg !== now.rollDeg) set({ ...state, placement: next });
+    },
+    resetPlacement() { set({ ...state, placement: { ...DEFAULT_PLACEMENT } }); },
+    setClosure(closure) { if (closure !== state.closure) set({ ...state, closure }); },
+    setRing(ring) { set({ ...state, ring }); },
+    setSidePreference(sidePreference) { if (sidePreference !== state.sidePreference) set({ ...state, sidePreference }); },
+    resetWorn() { set({ ...state, placement: { ...DEFAULT_PLACEMENT }, closure: 'closed', ring: null }); },
     reset() {
       segment.current = null;
       set({ ...initialFitState(), segmenter: state.segmenter });

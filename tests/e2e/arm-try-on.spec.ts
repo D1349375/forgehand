@@ -59,7 +59,7 @@ test('camera try-on renders, loses and reacquires an arm without editing the mod
   const canvas = page.getByTestId('scene-canvas');
   await expect(canvas).toHaveAttribute('data-model-json', /battery/);
   const model = await canvas.getAttribute('data-model-json');
-  await page.getByRole('button', { name: '護臂試戴', exact: true }).click();
+  await page.getByRole('button', { name: '試戴', exact: true }).click();
   const status = page.getByTestId('try-on-status');
   await expect(status).toHaveAttribute('data-state', 'tracking');
   // A front camera is shown like a mirror; tracking runs on the same mirrored frame.

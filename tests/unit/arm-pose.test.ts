@@ -1,7 +1,6 @@
 import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { createArmPreview } from '../../src/scene/arm-preview';
-import { ARM_HOLD_MS, ArmTracker, coverFrameBounds, ELBOW_BLEND_MS, estimateArmPose, SIDE_SWITCH_FRAMES, type Landmark, type LandmarkFrame } from '../../src/try-on/arm-pose';
+import { ArmTracker, coverFrameBounds, ELBOW_BLEND_MS, estimateArmPose, SIDE_SWITCH_FRAMES, type Landmark, type LandmarkFrame } from '../../src/try-on/arm-pose';
 
 function frame(rolled = false): LandmarkFrame {
   const point = (x: number, y: number, z = 0): Landmark => ({ x, y, z, visibility: 1 });
@@ -55,25 +54,7 @@ describe('webcam arm preview', () => {
     expect(estimateArmPose({ ...visible, hands: [{ ...hand, points }] })!.source).toBe('elbow');
   });
 
-  it('eases toward a velocity-predicted wrist between tracking results', () => {
-    const preview = createArmPreview();
-    const base = estimateArmPose(frame())!;
-    const at = (x: number, t: number) => ({ ...base, wrist: base.wrist.clone().setX(x), seenAt: t + 40, capturedAt: t, validUntil: t + 2000 });
-    try {
-      preview.update(at(0, 0), true, 40);
-      preview.update(at(0.05, 100), true, 140);
-      // Moving +0.0005/ms: by 220 ms it is predicted past the last result (0.05).
-      let changed = false;
-      for (let now = 156; now <= 220; now += 16) changed = preview.update(null, true, now) || changed;
-      expect(changed).toBe(true);
-      expect(preview.position.x).toBeGreaterThan(0.05);
-      // Prediction is capped, so a lost hand does not drift away.
-      for (let now = 236; now <= 600; now += 16) preview.update(null, true, now);
-      expect(preview.position.x).toBeLessThanOrEqual(0.05 + 0.0005 * 120 * 0.6 + 1e-6);
-    } finally {
-      preview.dispose();
-    }
-  });
+  // The easing between results and the hold and fade of a lost hand moved to the anchor with the stand-in cuff (tests/unit/fit-anchor.test.ts).
 
   // Cases below come from the 2026-11-12 webcam recording (docs/PRIOR_WORK.md).
   const handOnly = (side: 'left' | 'right' = 'left', axisX = 0): LandmarkFrame => {
@@ -132,27 +113,4 @@ describe('webcam arm preview', () => {
     expect(coverFrameBounds(1, 16 / 9)).toEqual({ width: 1, height: 9 / 16 });
   });
 
-  it('holds briefly on loss, fades, and removes the overlay immediately on stop', () => {
-    const preview = createArmPreview();
-    const sample = { ...estimateArmPose(frame())!, seenAt: 100, validUntil: 1800 };
-    try {
-      preview.update(sample, true, 100);
-      expect(preview.opacity).toBe(1);
-      preview.update(sample, true, 800);
-      expect(preview.opacity).toBe(1);
-      preview.update(null, true, 810);
-      preview.update(null, true, 810 + ARM_HOLD_MS);
-      expect(preview.opacity).toBe(1);
-      preview.update(null, true, 810 + ARM_HOLD_MS + 90);
-      expect(preview.opacity).toBeCloseTo(0.5);
-      preview.update(null, true, 810 + ARM_HOLD_MS + 180);
-      expect(preview.opacity).toBe(0);
-      preview.update({ ...sample, seenAt: 1300 }, true, 1300);
-      expect(preview.opacity).toBe(1);
-      preview.update(null, false, 1301);
-      expect(preview.opacity).toBe(0);
-    } finally {
-      preview.dispose();
-    }
-  });
 });

@@ -145,3 +145,54 @@ export const CARD_SEARCH_FRACTION = 0.25;
 export const ASSUMED_HFOV_DEG = 65;
 /** Wrist thickness assumed by the depth correction before a thickness measurement (design 6.3). Assumption. */
 export const CARD_DEFAULT_THICKNESS_MM = 40;
+// ---------------------------------------------------------------------------
+// Task 4: wearing any object, adjusting by hand, stability (design 8)
+/** A brief loss of the worn hand keeps the object in place this long, or two tracking intervals when that is longer (R44). */
+export const FIT_HOLD_MS = 600;
+/** After the hold the object fades out over this long, and fades in again over the same time when the hand returns (R44). */
+export const FIT_FADE_MS = 180;
+/** The anchor is predicted at most this far past the captured frame: it covers the recognition delay and never a long guess (R42). */
+export const MAX_PREDICT_MS = 120;
+/** Render-time easing between two tracking results, so the prediction does not step once per result (milliseconds). */
+export const ANCHOR_EASE_MS = 30;
+/** One Euro filter of the anchor position, in millimetres: steady at rest, light when the wrist moves (R42, design 8.1). */
+export const ANCHOR_POSITION_MIN_CUTOFF_HZ = 1.0;
+/** Per millimetre per second: 100 mm/s raises the cutoff from 1 Hz to 3 Hz. */
+export const ANCHOR_POSITION_BETA = 0.02;
+/** One Euro filter of the forearm direction and the back-of-hand normal (unit vectors; the beta is per unit per second). */
+export const ANCHOR_DIRECTION_MIN_CUTOFF_HZ = 1.5;
+export const ANCHOR_DIRECTION_BETA = 1.0;
+export const ANCHOR_D_CUTOFF_HZ = 1.0;
+/** Time constant of the smoothed scale: the on-screen size follows the scale, not the frame-to-frame palm width (R43). */
+export const SCALE_TAU_MS = 500;
+/** A new scale reading this far from the smoothed one (fraction) restarts the smoothing instead of easing toward it. */
+export const SCALE_JUMP = 0.3;
+/** Without metric hand landmarks the scale comes from the knuckle width on screen and this assumed width. Assumption: an adult hand. */
+export const PALM_WIDTH_FALLBACK_MM = 80;
+/** A locked worn side is given up after the worn arm has been missing this long; before that a second hand never takes over (R45). */
+export const SIDE_LOCK_RELEASE_MS = 5000;
+/** Another hand's pinch that starts within this many millimetres of the worn object grabs it (R37). */
+export const ADJUST_REACH_MM = 60;
+/** The first millimetres of a drag pick its direction: a slide along the arm or a tilt across it (R38). */
+export const ADJUST_DEAD_ZONE_MM = 4;
+/** Degrees of tilt per millimetre of drag across the forearm (R38). */
+export const TILT_DEG_PER_MM = 0.5;
+/** The fit is recomputed at most this often while a placement drag runs: 10 times a second (R109). */
+export const FIT_RECOMPUTE_MIN_MS = 100;
+/** The measured arm proxy reaches this far toward the hand and toward the elbow from the band centre, in millimetres (design 8.3). */
+export const PROXY_HAND_MM = 30;
+export const PROXY_ELBOW_MM = 140;
+/** The stability targets of R75, checked on a recording or a synthetic sequence and reported, never enforced. */
+export const TARGET_PLACED_SHARE = 0.98;
+export const TARGET_ROTATION_P99_DEG = 20;
+export const TARGET_JITTER_RMS_MM = 2;
+export const TARGET_SCALE_SPREAD = 0.03;
+/** The wrist counts as still for the jitter metric when it moves less than STILL_MM_PER_S over this window (milliseconds). */
+export const REPLAY_STILL_WINDOW_MS = 1000;
+/** A still stretch must last this long to count for the jitter and the scale spread (milliseconds). */
+export const REPLAY_STILL_MIN_MS = 1000;
+/** The fit ribbon along the inner rim: its width and how far inside the inner surface it lies, in millimetres (design 8.5). */
+export const FIT_RIBBON_WIDTH_MM = 1.5;
+export const FIT_RIBBON_INSET_MM = 0.3;
+/** The recorder keeps at most this many milliseconds of frames (design 8.6). */
+export const RECORDER_MAX_MS = 5 * 60 * 1000;

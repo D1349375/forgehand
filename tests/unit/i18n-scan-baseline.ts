@@ -59,7 +59,7 @@ export const SCAN_BASELINE: Readonly<Record<string, number>> = Object.freeze({
   'shared/pull-out.ts': 1,
   'shared/standard-parts.ts': 5,
   'shared/workspace.ts': 12,
-  'src/App.tsx': 125,
+  'src/App.tsx': 118,
   'src/agent/AgentPanel.tsx': 18,
   'src/agent/labels.ts': 3,
   'src/agent/request.ts': 1,

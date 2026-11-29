@@ -50,11 +50,14 @@ test.beforeEach(async ({ context, page }) => {
 /** Every request to the local server after fitting started: body fit must make none (R108). */
 const apiRequests: string[] = [];
 
-async function openFit(page: Page, query = ''): Promise<void> {
+async function openFit(page: Page, query = '', demo: 'concept' | 'bracelet' = 'concept'): Promise<void> {
   await page.goto(`/${query}`);
+  // The demo selector next to the demo button (decision 14): the concept device is the default, the smart bracelet the second option.
+  if (demo === 'bracelet') await page.getByLabel('示範物件', { exact: true }).selectOption('bracelet');
   await page.getByRole('button', { name: '載入示範模型', exact: true }).click();
   await expect(page.getByTestId('scene-canvas')).toHaveAttribute('data-model-json', /battery/);
-  await page.getByRole('button', { name: '護臂試戴', exact: true }).click();
+  if (demo === 'bracelet') await expect(page.getByTestId('scene-canvas')).toHaveAttribute('data-model-name', '智慧手環');
+  await page.getByRole('button', { name: '試戴', exact: true }).click();
   await expect(page.getByTestId('fit-panel')).toBeVisible();
   await expect.poll(() => page.evaluate(() => (document.querySelector('video.camera-video') as HTMLVideoElement | null)?.videoWidth ?? 0)).toBeGreaterThan(0);
   apiRequests.length = 0;
@@ -65,13 +68,16 @@ test.afterEach(() => {
   expect(apiRequests).toEqual([]);
 });
 
-/** Shows a right hand with a forearm of `widthMm` and returns what a correct measurement sees. */
-async function showArm(page: Page, widthMm: number, extra: { luma?: number } = {}): Promise<ShownBody> {
+/** Shows a right hand with a forearm of `widthMm` and returns what a correct measurement sees. `second` adds the other hand (Task 4). */
+async function showArm(page: Page, widthMm: number, extra: { luma?: number; second?: { at: { x: number; y: number }; pinchM: number } } = {}): Promise<ShownBody> {
   const rect = await page.evaluate(() => {
     const box = (document.querySelector('video.camera-video') as HTMLVideoElement).getBoundingClientRect();
     return { left: box.left, top: box.top, width: box.width, height: box.height };
   });
-  return showBody(page, { hands: [{ at: { x: rect.left + rect.width / 2, y: rect.top + rect.height * 0.4 }, pinchM: PINCH_M }], maskWidthMm: widthMm, ...extra });
+  const { second, ...rest } = extra;
+  return showBody(page, {
+    hands: [{ at: { x: rect.left + rect.width / 2, y: rect.top + rect.height * 0.4 }, pinchM: PINCH_M }, ...(second ? [second] : [])], maskWidthMm: widthMm, ...rest,
+  });
 }
 
 /** Turns the shown hands about the vertical axis through their wrists, in the image and the world landmarks, like a wrist turned to thumb up. */
@@ -331,7 +337,225 @@ test('the panel and the steps switch to English with the language switch', async
   await expect(page.getByTestId('fit-result')).toContainText('(Camera estimate)', { timeout: 30_000 });
   await expect(page.getByTestId('fit-result')).toContainText('Thickness assumed from a typical ratio');
   await expect(panel.getByRole('heading', { name: 'Try-on and measuring' })).toBeVisible();
-  for (const section of ['fit-source', 'fit-measure', 'fit-card', 'fit-tape', 'fit-clearance']) {
+  for (const section of ['fit-source', 'fit-measure', 'fit-card', 'fit-tape', 'fit-clearance', 'fit-wear', 'fit-placement', 'fit-numbers']) {
     await expect(page.getByTestId(section)).not.toContainText(/[\u4e00-\u9fff]/);
   }
+  // The status line is English; the stats after it keep their format until english-ui moves them (arm-try-on.spec.ts asserts it).
+  await expect(page.getByTestId('try-on-status')).toContainText('Worn. Try turning your palm or moving your forearm.');
+});
+
+// ---------------------------------------------------------------------------
+// Task 4: wearing any object, adjusting by hand, the fit map
+
+/** A point of the camera frame (the pixels of the frame message) in client pixels, through the cover mapping of the video element. */
+async function frameToClient(page: Page, point: { x: number; y: number }, frame: { width: number; height: number }): Promise<{ x: number; y: number; scale: number }> {
+  return page.evaluate(({ point, frame }) => {
+    const rect = (document.querySelector('video.camera-video') as HTMLVideoElement).getBoundingClientRect();
+    const scale = Math.max(rect.width / frame.width, rect.height / frame.height);
+    return { x: rect.left + (rect.width - frame.width * scale) / 2 + point.x * scale, y: rect.top + (rect.height - frame.height * scale) / 2 + point.y * scale, scale };
+  }, { point, frame });
+}
+
+async function typeTape(page: Page, mm: number): Promise<void> {
+  const field = page.getByTestId('fit-tape-circumferenceMm');
+  await field.fill(String(mm));
+  await field.press('Enter');
+}
+
+const summaryOf = async (page: Page) => JSON.parse(await page.getByTestId('fit-panel').getAttribute('data-fit-summary') ?? 'null') as { state: string; minGap: { mm: number }; classes: string; innerMm: number | null } | null;
+const canvasOf = (page: Page) => page.getByTestId('scene-canvas');
+
+test('wearing the demo bracelet shows it on the wrist, hides it on the stage, and brings it back after 結束試戴', async ({ page }) => {
+  await openFit(page, '', 'bracelet');
+  const canvas = canvasOf(page);
+  const panel = page.getByTestId('fit-panel');
+  const id = await canvas.getAttribute('data-active-object-id');
+  expect(id).toBeTruthy();
+  await showArm(page, 58);
+  await expect(panel).toHaveAttribute('data-fit-state', 'worn');
+  await expect(canvas).toHaveAttribute('data-fit-worn', id!);
+  await expect(canvas).toHaveAttribute('data-stage-hidden', id!);
+  await expect(canvas).toHaveAttribute('data-arm-preview', 'visible');
+  await expect(page.getByTestId('fit-object')).toHaveText('智慧手環');
+  await expect(page.getByTestId('try-on-status')).toContainText('已戴上。試著翻掌或移動前臂。');
+  await expect(page.getByRole('button', { name: '復原' })).toBeDisabled();
+  // The fitting is session state: the toggle is a pressed button, and the workspace is as it was.
+  const model = await canvas.getAttribute('data-model-json');
+  await page.getByRole('button', { name: '結束試戴', exact: true }).click();
+  await expect(canvas).toHaveAttribute('data-fit-worn', '');
+  await expect(canvas).toHaveAttribute('data-stage-hidden', '');
+  await expect(canvas).toHaveAttribute('data-model-json', model!);
+  await expect(page.getByRole('button', { name: '試戴', exact: true })).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByRole('button', { name: '復原' })).toBeDisabled();
+});
+
+test('the worn side, the demo selector and no object: the state is worn only while an object is really worn', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '試戴', exact: true }).click();
+  await expect(page.getByTestId('fit-panel')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => (document.querySelector('video.camera-video') as HTMLVideoElement | null)?.videoWidth ?? 0)).toBeGreaterThan(0);
+  const panel = page.getByTestId('fit-panel');
+  await showArm(page, 58);
+  // The arm is tracked, but nothing is worn.
+  await expect(page.getByTestId('try-on-status')).toHaveAttribute('data-state', 'tracking');
+  await expect(panel).toHaveAttribute('data-fit-state', 'searching');
+  await expect(panel).not.toHaveAttribute('data-fit-summary', /.+/);
+  await expect(canvasOf(page)).toHaveAttribute('data-fit-worn', '');
+  await expect(page.getByTestId('fit-numbers')).toContainText('請先建立或載入一個物件。');
+  // The user loads the bracelet while fitting: it is worn from then on.
+  await page.getByLabel('示範物件', { exact: true }).selectOption('bracelet');
+  // The empty-scene button is hidden while fitting; the demo link in the prompt panel stays.
+  await page.getByRole('button', { name: /^載入示範模型/ }).click();
+  await expect(panel).toHaveAttribute('data-fit-state', 'worn');
+  await expect(page.getByTestId('fit-object')).toHaveText('智慧手環');
+  await expect(canvasOf(page)).not.toHaveAttribute('data-fit-worn', '');
+  // The side is shown, and the user can fix it (R31).
+  await expect(page.getByTestId('fit-side')).toHaveText(/左手|右手/);
+  await page.getByRole('button', { name: '戴在左手', exact: true }).click();
+  await expect(page.getByRole('button', { name: '戴在左手', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('fit-side')).toHaveText('左手');
+  await page.getByRole('button', { name: '自動偵測', exact: true }).click();
+  await expect(page.getByRole('button', { name: '自動偵測', exact: true })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('the number fields move the placement and change the fit summary, with no workspace change', async ({ page }) => {
+  await openFit(page, '', 'bracelet');
+  const panel = page.getByTestId('fit-panel');
+  await showArm(page, 58);
+  await expect(panel).toHaveAttribute('data-fit-state', 'worn');
+  // Before any measurement there is no map and no summary (R54 notice).
+  await expect(page.getByTestId('fit-not-measured')).toHaveText('尚未量測手腕');
+  await expect(panel).not.toHaveAttribute('data-fit-summary', /.+/);
+  await typeTape(page, 150);
+  await expect.poll(() => summaryOf(page)).not.toBeNull();
+  const before = await summaryOf(page);
+  const slide = page.getByTestId('fit-placement-input-slideMm');
+  await slide.fill('25');
+  await slide.press('Enter');
+  await expect(slide).toHaveValue('25');
+  await expect.poll(async () => JSON.stringify(await summaryOf(page))).not.toBe(JSON.stringify(before));
+  await page.getByRole('button', { name: '位置 增加', exact: true }).click();
+  await expect(slide).toHaveValue('26');
+  const tilt = page.getByTestId('fit-placement-input-tiltDeg');
+  await tilt.fill('12');
+  await tilt.press('Enter');
+  await expect(tilt).toHaveValue('12');
+  const roll = page.getByTestId('fit-placement-input-rollDeg');
+  await roll.fill('90');
+  await roll.press('Enter');
+  await expect(roll).toHaveValue('90');
+  // A value beyond its range is brought into the range (R35).
+  await slide.fill('500');
+  await slide.press('Enter');
+  await expect(slide).toHaveValue('60');
+  await page.getByRole('button', { name: '回到預設位置', exact: true }).click();
+  await expect(slide).toHaveValue('0');
+  await expect(tilt).toHaveValue('0');
+  await expect(roll).toHaveValue('0');
+  // No placement change is an undo step (R3, R36).
+  await expect(page.getByRole('button', { name: '復原' })).toBeDisabled();
+});
+
+test('a second hand that pinches near the object and moves along the arm changes 位置 by about the millimetres moved', async ({ page }) => {
+  await openFit(page, '', 'bracelet');
+  const panel = page.getByTestId('fit-panel');
+  const shown = await showArm(page, 58);
+  await expect(panel).toHaveAttribute('data-fit-state', 'worn');
+  const slide = page.getByTestId('fit-placement-input-slideMm');
+  const read = async () => Number(await slide.inputValue());
+  expect(await read()).toBe(0);
+  // The band's centre: 20 mm from the wrist, toward the elbow, which is opposite the hand's direction.
+  const centreFrame = {
+    x: shown.wristPx!.x - shown.distal!.x * DEFAULT_BAND_OFFSET_MM / shown.mmPerPx!,
+    y: shown.wristPx!.y - shown.distal!.y * DEFAULT_BAND_OFFSET_MM / shown.mmPerPx!,
+  };
+  const centre = await frameToClient(page, centreFrame, shown.frame);
+  const towardElbow = { x: -shown.distal!.x, y: -shown.distal!.y };
+  const grab = { x: centre.x + 10, y: centre.y + 6 };
+  // The pinch closes within reach of the object and stays there for a moment.
+  for (let i = 0; i < 6; i++) { await showArm(page, 58, { second: { at: grab, pinchM: 0.01 } }); await page.waitForTimeout(110); }
+  // 70 client pixels toward the elbow, in steps.
+  const moved = 70;
+  for (let step = 1; step <= 7; step++) {
+    await showArm(page, 58, { second: { at: { x: grab.x + towardElbow.x * moved * step / 7, y: grab.y + towardElbow.y * moved * step / 7 }, pinchM: 0.01 } });
+    await page.waitForTimeout(110);
+  }
+  const final = { x: grab.x + towardElbow.x * moved, y: grab.y + towardElbow.y * moved };
+  // Keep the pinching hand in view while waiting: a hand that stops being sent is a lost hand, which ends the drag and hides the badge.
+  await expect.poll(async () => { await showArm(page, 58, { second: { at: final, pinchM: 0.01 } }); return page.getByTestId('fit-adjust-badge').isVisible(); }, { timeout: 20_000, intervals: [150] })
+    .toBe(true);
+  await expect(page.getByTestId('fit-adjust-badge')).toContainText('調整位置');
+  const expectedMm = moved / centre.scale * shown.mmPerPx!;
+  expect(expectedMm).toBeGreaterThan(8);
+  // The hand rests at its final place until the filtered cursor has caught up.
+  await expect.poll(async () => { await showArm(page, 58, { second: { at: final, pinchM: 0.01 } }); return read(); }, { timeout: 20_000, intervals: [150] })
+    .toBeGreaterThan(expectedMm * 0.8);
+  const slid = await read();
+  expect(slid).toBeGreaterThan(expectedMm * 0.8);
+  expect(slid).toBeLessThan(expectedMm * 1.2 + 2);
+  // The fingers open: the value stays, the badge goes, and the anchor never moved with the other hand.
+  for (let i = 0; i < 6; i++) { await showArm(page, 58, { second: { at: final, pinchM: 0.1 } }); await page.waitForTimeout(110); }
+  await expect(page.getByTestId('fit-adjust-badge')).toBeHidden();
+  expect(Math.abs(await read() - slid)).toBeLessThan(1.5);
+  await expect(panel).toHaveAttribute('data-fit-state', 'worn');
+  await expect(page.getByRole('button', { name: '復原' })).toBeDisabled();
+});
+
+test('a tape value of 150 mm shows 偏鬆 and 200 mm shows 壓迫 with the demo bracelet, and the passage step is for a closed ring only', async ({ page }) => {
+  await openFit(page, '', 'bracelet');
+  const panel = page.getByTestId('fit-panel');
+  await showArm(page, 58);
+  await typeTape(page, 150);
+  await expect(page.getByTestId('fit-state-label')).toContainText('偏鬆');
+  await expect(page.getByTestId('fit-state-label')).toHaveAttribute('data-state', 'loose');
+  expect((await summaryOf(page))!.state).toBe('loose');
+  // The numbers carry their source (R8), and the dial lists the same ranges as text (R56).
+  await expect(page.getByTestId('fit-lines')).toContainText('（捲尺）');
+  await expect(page.getByTestId('fit-lines')).toContainText('偏鬆：');
+  await expect(page.getByTestId('fit-dial')).toBeVisible();
+  await typeTape(page, 200);
+  await expect(page.getByTestId('fit-state-label')).toContainText('壓迫');
+  await expect(page.getByTestId('fit-state-label')).toHaveAttribute('data-state', 'presses');
+  await expect(page.getByTestId('fit-lines')).toContainText('壓迫：');
+  expect((await summaryOf(page))!.state).toBe('presses');
+  // The bracelet is a closed ring, so the hand's width at the knuckles is asked for (R21, R47); a clasp or an opening makes the step needless.
+  await expect(page.getByTestId('fit-step-passage')).toBeVisible();
+  await page.getByRole('button', { name: '有扣環或可打開', exact: true }).click();
+  await expect(page.getByTestId('fit-step-passage')).toHaveCount(0);
+  await expect(page.getByTestId('fit-passage-skipped')).toHaveText('這個物件不是封閉的手環，不需要這一步。');
+  await expect(panel).toHaveAttribute('data-fit-state', 'worn');
+  await page.getByRole('button', { name: '封閉', exact: true }).click();
+  await expect(page.getByTestId('fit-step-passage')).toBeVisible();
+});
+
+test('the worn bracelet with its fit map and the panel numbers (screenshot)', async ({ page }) => {
+  await openFit(page, '', 'bracelet');
+  await showArm(page, 58);
+  await typeTape(page, 154);
+  await expect(page.getByTestId('fit-state-label')).toBeVisible();
+  await expect(canvasOf(page)).toHaveAttribute('data-arm-preview', 'visible');
+  await page.waitForTimeout(1500);
+  await page.getByTestId('fit-panel').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: 'artifacts/local/body-fit-task4-worn.png' });
+  await page.getByTestId('viewport').screenshot({ path: 'artifacts/local/body-fit-task4-worn-viewport.png' });
+  await page.getByTestId('fit-numbers').screenshot({ path: 'artifacts/local/body-fit-task4-numbers.png' });
+});
+
+test('?fit=debug shows the debug line and ?fit=record offers the recorder', async ({ page }) => {
+  await openFit(page, '?fit=debug', 'bracelet');
+  await showArm(page, 58);
+  await expect(page.getByTestId('fit-debug-line')).toContainText('追蹤', { timeout: 20_000 });
+  await expect(page.getByRole('button', { name: '開始記錄' })).toHaveCount(0);
+});
+
+test('?fit=record offers the landmark recorder, which downloads a file the user starts', async ({ page }) => {
+  await openFit(page, '?fit=record', 'bracelet');
+  await showArm(page, 58);
+  await page.getByRole('button', { name: '開始記錄', exact: true }).click();
+  await expect(page.getByTestId('fit-debug')).toContainText('記錄中');
+  await page.waitForTimeout(1200);
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: '停止並下載', exact: true }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toMatch(/^forgehand-fit-recording-\d{8}-\d{4}\.json$/);
 });

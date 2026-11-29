@@ -1,0 +1,58 @@
+import { useEffect, type RefObject } from 'react';
+import type { Workspace } from '../../shared/workspace';
+import type { HandSource } from '../hands/useHandTracking';
+import { useLang } from '../i18n/LanguageProvider';
+import type { ArmSide } from '../try-on/arm-pose';
+import type { ArmTrackingStatus } from '../try-on/useArmTracking';
+import type { WearSample } from './anchor';
+import { FitDebug, type FitDebugMode } from './FitDebug';
+import { FitPanel, type FitPanelState } from './FitPanel';
+import type { FitStore } from './store';
+import type { BodyFitApi } from './useBodyFit';
+import { useWearing, type AdjustBadgeHandle } from './useWearing';
+import type { BodyView } from './wear-view';
+
+/**
+ * The body-fit session while 試戴 is on: the fit panel with its wearing logic. It lives only while fitting, so the page does not render
+ * again for a placement drag or a recompute of the fit: the worn object goes to the scene through the mutable `bodyView` (the scene
+ * reads it on every frame), and the panel reads the store itself. `workbench-ui` can mount it in its panel slot unchanged.
+ */
+export function FitSession({ store, bodyFit, workspace, wornId, onWornChange, armStatus, cameraOn, pictureSide, mirrored, source, sample, videoRef, badge, bodyView, debug, onClose }: {
+  store: FitStore;
+  bodyFit: BodyFitApi;
+  workspace: Workspace;
+  /** The worn object's id, or null while there is none. */
+  wornId: string | null;
+  onWornChange: (objectId: string) => void;
+  armStatus: ArmTrackingStatus;
+  cameraOn: boolean;
+  /** The side in the picture, once the tracker found an arm. */
+  pictureSide: ArmSide | null;
+  mirrored: boolean;
+  source: HandSource;
+  sample: RefObject<WearSample | null>;
+  videoRef: RefObject<HTMLVideoElement | null>;
+  badge: RefObject<AdjustBadgeHandle | null>;
+  /** The object the scene reads: its `worn` is written here and cleared when the session ends. */
+  bodyView: BodyView;
+  debug: FitDebugMode;
+  onClose: () => void;
+}) {
+  const { lang } = useLang();
+  const wearing = useWearing({ workspace, wornId, store, pictureSide, mirrored, enabled: cameraOn, source, sample, videoRef, badge, lang });
+  useEffect(() => {
+    bodyView.worn = wearing.worn;
+    return () => { bodyView.worn = null; };
+  }, [bodyView, wearing.worn]);
+
+  // `worn` only while an object is really worn: the arm is tracked and there is an object to show on it (R77).
+  const state: FitPanelState = !cameraOn ? 'loading'
+    : armStatus === 'tracking' ? (wearing.worn ? 'worn' : 'searching')
+      : armStatus === 'load-error' || armStatus === 'track-error' ? 'error'
+        : armStatus === 'searching' ? 'searching' : 'loading';
+  const objectName = workspace.objects.find(object => object.id === wornId)?.model.name ?? null;
+  const objects = workspace.objects.map(object => ({ id: object.id, name: object.model.name }));
+  return <FitPanel store={store} bodyFit={bodyFit} wearing={wearing} state={state} objectName={objectName} objects={objects} onWornChange={onWornChange} onClose={onClose}>
+    <FitDebug mode={debug} source={source} store={store} bodyFit={bodyFit} wearing={wearing} lang={lang} />
+  </FitPanel>;
+}

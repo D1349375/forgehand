@@ -57,7 +57,7 @@ test.describe('T1 shared hand tracking and the 手勢 switch', () => {
     await openCamera(page);
     await expect(handsButton(page)).toBeVisible();
     await handsButton(page).click();
-    await page.getByRole('button', { name: '護臂試戴', exact: true }).click();
+    await page.getByRole('button', { name: '試戴', exact: true }).click();
     await showHand(page, { x: 720, y: 500 }, 0.1);
     await expect(page.getByTestId('try-on-status')).toHaveAttribute('data-state', 'tracking', { timeout: 45_000 });
     expect((await fakeHandsLog(page)).poseFrames).toBeGreaterThan(0);
@@ -67,10 +67,10 @@ test.describe('T1 shared hand tracking and the 手勢 switch', () => {
   test('toggling try-on does not start a second worker', async ({ page }) => {
     await openCamera(page);
     await framesAbove(page, 0);
-    await page.getByRole('button', { name: '護臂試戴', exact: true }).click();
+    await page.getByRole('button', { name: '試戴', exact: true }).click();
     await expect(page.getByTestId('try-on-status')).toBeVisible();
     await expect.poll(async () => (await fakeHandsLog(page)).poseFrames, { timeout: 45_000 }).toBeGreaterThan(0);
-    await page.getByRole('button', { name: '結束護臂試戴', exact: true }).click();
+    await page.getByRole('button', { name: '結束試戴', exact: true }).click();
     await expect(page.getByTestId('try-on-status')).toHaveCount(0);
     const before = await frames(page);
     await framesAbove(page, before);
@@ -204,7 +204,7 @@ test.describe('T3 both hands, the hidden camera image and the status line', () =
     await showHand(page, hand, 0.1);
     await expect.poll(() => overlayInk(page, hand, 90), { timeout: 45_000, intervals: [50, 100, 200] }).toBeGreaterThan(100);
     // Try-on still tracks with the image hidden.
-    await page.getByRole('button', { name: '護臂試戴', exact: true }).click();
+    await page.getByRole('button', { name: '試戴', exact: true }).click();
     await expect(page.getByTestId('try-on-status')).toHaveAttribute('data-state', 'tracking', { timeout: 45_000 });
     await expect(video).toHaveCSS('opacity', '0');
     // Camera off and on: the image is shown again and the button is not pressed.

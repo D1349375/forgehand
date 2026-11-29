@@ -1,14 +1,17 @@
-import { useState, useSyncExternalStore, type KeyboardEvent } from 'react';
-import { CLEARANCE_PRESETS_MM, MEASURE_FRAMES } from '../../shared/fit-constants';
+import { useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
+import type { Closure, Placement, RingChoice } from '../../shared/body';
+import { CLEARANCE_PRESETS_MM, MEASURE_FRAMES, ROLL_MAX_DEG, ROLL_MIN_DEG, SLIDE_MAX_MM, SLIDE_MIN_MM, TILT_MAX_DEG, TILT_MIN_DEG } from '../../shared/fit-constants';
 import { formatMm } from '../../shared/fit-text';
-import { cameraErrorText, FIT_UI, lengthText, measuredText, sourceName } from '../../shared/i18n/fit';
+import { cameraErrorText, FIT_UI, lengthText, measuredText, sourceName, stateText, summaryLines } from '../../shared/i18n/fit';
 import { useLang } from '../i18n/LanguageProvider';
 import { calibrationDirection } from './card';
+import { dialModelOfEvaluation, FitDial } from './FitDial';
 import type { StepKind, WaitReason } from './measure';
-import { parseClearance, parseTape, type FitStore, type TapeKey, type TapeUnit } from './store';
+import { parseClearance, parseTape, type FitStore, type SidePreference, type TapeKey, type TapeUnit } from './store';
 import type { BodyFitApi } from './useBodyFit';
+import type { WearingApi } from './useWearing';
 
-/** The fit state of R77: what the tracking is doing for the fit session. */
+/** The fit state of R77: what the tracking and the worn object are doing for the fit session. */
 export type FitPanelState = 'off' | 'loading' | 'searching' | 'worn' | 'error';
 
 const STEP_KINDS: readonly StepKind[] = ['width', 'thickness', 'passage'];
@@ -16,20 +19,68 @@ const TAPE_KEYS: readonly TapeKey[] = ['circumferenceMm', 'widthMm', 'thicknessM
 const REASON_KEY: Record<WaitReason, 'noHand' | 'palm' | 'thumbUp' | 'flat' | 'still' | 'noMask'> = {
   'no-hand': 'noHand', palm: 'palm', 'thumb-up': 'thumbUp', flat: 'flat', still: 'still', 'no-mask': 'noMask',
 };
+const PLACEMENT_KEYS = ['slideMm', 'tiltDeg', 'rollDeg'] as const;
+type PlacementKey = typeof PLACEMENT_KEYS[number];
+/** Range, button step and unit of each placement value (R35). */
+const PLACEMENT_FIELD: Record<PlacementKey, { min: number; max: number; step: number; unit: string; label: 'slide' | 'tilt' | 'roll' }> = {
+  slideMm: { min: SLIDE_MIN_MM, max: SLIDE_MAX_MM, step: 1, unit: 'mm', label: 'slide' },
+  tiltDeg: { min: TILT_MIN_DEG, max: TILT_MAX_DEG, step: 1, unit: '°', label: 'tilt' },
+  rollDeg: { min: ROLL_MIN_DEG, max: ROLL_MAX_DEG, step: 5, unit: '°', label: 'roll' },
+};
 
 const unitText = (mm: number, unit: TapeUnit): string => String(unit === 'cm' ? Math.round(mm) / 10 : Math.round(mm * 10) / 10);
+const ringValue = (ring: RingChoice | null): string => (ring === null ? 'auto' : ring.kind === 'part' ? `part:${ring.partId}` : `axis:${ring.axis}`);
+const ringFromValue = (value: string): RingChoice | null => {
+  if (value.startsWith('part:')) return { kind: 'part', partId: value.slice(5) };
+  if (value.startsWith('axis:')) return { kind: 'axis', axis: value.slice(5) as 'x' | 'y' | 'z' };
+  return null;
+};
+
+/** A number field with ± buttons for one placement value (R35); the draft is kept only while the field is being typed in. */
+function PlacementField({ id, value, label, onChange, increase, decrease }: {
+  id: PlacementKey; value: number; label: string; onChange: (value: number) => void; increase: string; decrease: string;
+}) {
+  const spec = PLACEMENT_FIELD[id];
+  const [draft, setDraft] = useState<string | null>(null);
+  const shown = draft ?? String(Math.round(value * 10) / 10);
+  const commit = () => {
+    if (draft !== null) {
+      const number = Number(draft.trim().replace(',', '.'));
+      if (draft.trim() !== '' && Number.isFinite(number)) onChange(Math.min(spec.max, Math.max(spec.min, number)));
+    }
+    setDraft(null);
+  };
+  return <div className="fit-placement-row" data-testid={`fit-placement-${id}`}>
+    <label>
+      <span>{label}</span>
+      <input inputMode="decimal" value={shown} aria-label={label} data-testid={`fit-placement-input-${id}`}
+        onFocus={() => setDraft(String(Math.round(value * 10) / 10))} onChange={event => setDraft(event.target.value)} onBlur={commit}
+        onKeyDown={(event: KeyboardEvent<HTMLInputElement>) => { if (event.key === 'Enter') { event.preventDefault(); commit(); } }} />
+      <small>{spec.unit}</small>
+    </label>
+    <button type="button" className="icon-button" aria-label={decrease} onClick={() => onChange(Math.max(spec.min, value - spec.step))}>−</button>
+    <button type="button" className="icon-button" aria-label={increase} onClick={() => onChange(Math.min(spec.max, value + spec.step))}>+</button>
+  </div>;
+}
 
 /**
  * The fit panel (R76): the worn object and side, the size source, the guided wrist measurement, the card calibration, the
- * tape input and the clearance. It takes `{ store, bodyFit, ... }` only, so `workbench-ui` can mount it in its slot unchanged.
- * Sections that belong to later tasks (placement, closure, the fit numbers and dial) are not rendered yet.
+ * tape input, the ring and its closure, the placement, the clearance, and the fit numbers with the dial. It takes
+ * `{ store, bodyFit, wearing, ... }` only, so `workbench-ui` can mount it in its slot unchanged. The local resize button
+ * 調整為合適尺寸 and the fit card belong to Task 6.
  */
-export function FitPanel({ store, bodyFit, state, objectName, onClose }: {
+export function FitPanel({ store, bodyFit, wearing, state, objectName, objects, onWornChange, onClose, children }: {
   store: FitStore;
   bodyFit: BodyFitApi;
+  wearing: WearingApi;
   state: FitPanelState;
   objectName: string | null;
+  /** The objects of the workspace, to wear another one. */
+  objects: readonly { id: string; name: string }[];
+  onWornChange: (objectId: string) => void;
   onClose: () => void;
+  /** The debug line (`?fit=debug`), drawn under the panel's content. */
+  children?: ReactNode;
 }) {
   const { lang } = useLang();
   const text = FIT_UI[lang];
@@ -47,6 +98,10 @@ export function FitPanel({ store, bodyFit, state, objectName, onClose }: {
   const cardActive = live.card !== 'off';
   const measured = STEP_KINDS.some(kind => snapshot.steps[kind] !== null);
   const dataStep = cardActive ? 'card' : live.step ? live.step.kind : snapshot.steps.width && snapshot.steps.thickness ? 'done' : 'idle';
+  // The passage step is for a closed ring only (R21, R47): a ring that opens, or no ring at all, never needs the hand's width.
+  const needsPassage = wearing.ringKind === 'closed' && snapshot.closure === 'closed';
+  const steps = STEP_KINDS.filter(kind => kind !== 'passage' || needsPassage);
+  const summary = wearing.summary;
 
   function commitTape(key: TapeKey) {
     const result = parseTape(key, drafts[key], unit);
@@ -76,24 +131,46 @@ export function FitPanel({ store, bodyFit, state, objectName, onClose }: {
     setCustomInvalid(false);
     store.setClearanceCustom(mm);
   }
+  const setPlacementValue = (key: PlacementKey) => (value: number) => store.setPlacement({ ...store.snapshot().placement, [key]: value } as Placement);
   const enterCommits = (commit: () => void) => (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Enter') { event.preventDefault(); commit(); }
   };
 
-  const sideText = snapshot.side === 'left' ? text.panel.sideLeft : snapshot.side === 'right' ? text.panel.sideRight : text.panel.sideNone;
+  const sideText = !wearing.sideKnown ? text.panel.sideNone : wearing.side === 'left' ? text.panel.sideLeft : text.panel.sideRight;
   const tapeLabels: Record<TapeKey, string> = { circumferenceMm: text.tape.circumference, widthMm: text.tape.width, thicknessMm: text.tape.thickness };
   const step = live.step;
   const calibration = snapshot.calibration ? calibrationDirection(snapshot.calibration.k) : null;
   const delegateIsCpu = live.delegate === 'CPU';
+  const sideChoices: readonly { value: SidePreference; label: string }[] = [
+    { value: 'left', label: text.wear.sideLeftButton }, { value: 'right', label: text.wear.sideRightButton }, { value: 'auto', label: text.wear.sideAuto },
+  ];
+  const closureChoices: readonly { value: Closure; label: string }[] = [
+    { value: 'closed', label: text.wear.closureClosed }, { value: 'open', label: text.wear.closureOpen }, { value: 'clasp', label: text.wear.closureClasp },
+  ];
+  const ringNote = wearing.ring === null ? '' : wearing.ring.ringPartId !== null
+    ? text.wear.ringByPart({ name: wearing.partName(wearing.ring.ringPartId) }) : text.wear.ringByBody;
+  const dial = wearing.evaluation && measurement ? dialModelOfEvaluation(wearing.evaluation, measurement) : null;
 
   return <section className="panel fit-panel" data-testid="fit-panel" aria-label={text.panel.title}
-    data-fit-state={state} data-fit-source={derived.source} data-fit-step={dataStep}>
+    data-fit-state={state} data-fit-source={derived.source} data-fit-step={dataStep} data-fit-summary={summary ? JSON.stringify(summary) : undefined}>
     <span className="eyebrow">BODY FIT</span>
     <h2>{text.panel.title}</h2>
     <dl className="fit-facts">
       <div><dt>{text.panel.object}</dt><dd data-testid="fit-object">{objectName ?? text.panel.noObject}</dd></div>
       <div><dt>{text.panel.side}</dt><dd data-testid="fit-side">{sideText}</dd></div>
     </dl>
+    <div className="fit-section" data-testid="fit-wear">
+      <h3>{text.wear.sideHeading}</h3>
+      <div className="fit-choices" role="group" aria-label={text.wear.sideHeading}>
+        {sideChoices.map(choice => <button key={choice.value} type="button" className={`button ${snapshot.sidePreference === choice.value ? 'active' : ''}`}
+          aria-pressed={snapshot.sidePreference === choice.value} onClick={() => store.setSidePreference(choice.value)}>{choice.label}</button>)}
+      </div>
+      {objects.length > 1 && <label className="fit-unit">{text.wear.objectLabel}
+        <select value={wearing.wornId ?? ''} aria-label={text.wear.objectLabel} data-testid="fit-object-select" onChange={event => onWornChange(event.target.value)}>
+          {objects.map(object => <option key={object.id} value={object.id}>{object.name}</option>)}
+        </select>
+      </label>}
+    </div>
 
     <div className="fit-section" data-testid="fit-source">
       <h3>{text.source.heading}</h3>
@@ -106,7 +183,7 @@ export function FitPanel({ store, bodyFit, state, objectName, onClose }: {
       {snapshot.segmenter === 'error' && <p className="fit-note warning" role="alert">{text.measure.segmenterError}</p>}
       {delegateIsCpu && <p className="fit-note">{text.measure.cpu}</p>}
       <ol className="fit-steps">
-        {STEP_KINDS.map(kind => {
+        {steps.map(kind => {
           const running = step?.kind === kind;
           const copy = text.measure[kind];
           const result = snapshot.steps[kind];
@@ -128,6 +205,7 @@ export function FitPanel({ store, bodyFit, state, objectName, onClose }: {
           </li>;
         })}
       </ol>
+      {!needsPassage && wearing.wornId !== null && <p className="fit-note" data-testid="fit-passage-skipped">{text.measure.passage.skipped}</p>}
       {live.unstable && <p className="fit-note warning" role="alert" data-testid="fit-unstable">{text.measure.unstable}</p>}
       {measurement && <div className="fit-result" data-testid="fit-result">
         <p>{text.measure.result({ width: lengthText(measurement.width), thickness: lengthText(measurement.thickness), circumference: measuredText(lang, measurement.circumference) })}</p>
@@ -174,6 +252,36 @@ export function FitPanel({ store, bodyFit, state, objectName, onClose }: {
         <button type="button" className="text-button" onClick={clearTape}>{text.tape.clear}</button>}
     </div>
 
+    <div className="fit-section" data-testid="fit-ring">
+      <h3>{text.wear.ringHeading}</h3>
+      <label className="fit-unit">{text.wear.ringLabel}
+        <select value={ringValue(snapshot.ring)} aria-label={text.wear.ringLabel} data-testid="fit-ring-select" disabled={wearing.worn === null}
+          onChange={event => store.setRing(ringFromValue(event.target.value))}>
+          <option value="auto">{text.wear.ringAuto}</option>
+          {wearing.candidates.map(candidate => <option key={candidate.partId} value={`part:${candidate.partId}`}>{wearing.partName(candidate.partId)}</option>)}
+          <option value="axis:x">{text.wear.ringAxisX}</option>
+          <option value="axis:y">{text.wear.ringAxisY}</option>
+          <option value="axis:z">{text.wear.ringAxisZ}</option>
+        </select>
+      </label>
+      {ringNote && <p className="fit-note" data-testid="fit-ring-note">{ringNote}</p>}
+      <h3>{text.wear.closureHeading}</h3>
+      <div className="fit-choices" role="group" aria-label={text.wear.closureHeading}>
+        {closureChoices.map(choice => <button key={choice.value} type="button" className={`button ${snapshot.closure === choice.value ? 'active' : ''}`}
+          aria-pressed={snapshot.closure === choice.value} disabled={wearing.ringKind === 'none'} onClick={() => store.setClosure(choice.value)}>{choice.label}</button>)}
+      </div>
+      {wearing.ringKind === 'none' && wearing.worn !== null && <p className="fit-note">{text.wear.closureDisabled}</p>}
+    </div>
+
+    <div className="fit-section" data-testid="fit-placement">
+      <h3>{text.wear.placementHeading}</h3>
+      {PLACEMENT_KEYS.map(key => <PlacementField key={key} id={key} value={snapshot.placement[key]} label={text.wear[PLACEMENT_FIELD[key].label]}
+        increase={text.wear.increase({ name: text.wear[PLACEMENT_FIELD[key].label] })} decrease={text.wear.decrease({ name: text.wear[PLACEMENT_FIELD[key].label] })}
+        onChange={setPlacementValue(key)} />)}
+      <button type="button" className="text-button" onClick={() => store.resetPlacement()}>{text.wear.reset}</button>
+      <p className="small-muted">{text.wear.handHint}</p>
+    </div>
+
     <div className="fit-section" data-testid="fit-clearance">
       <h3>{text.clearance.heading}</h3>
       <div className="fit-choices" role="group" aria-label={text.clearance.heading}>
@@ -190,7 +298,19 @@ export function FitPanel({ store, bodyFit, state, objectName, onClose }: {
       <p className="small-muted">{text.clearance.help}</p>
     </div>
 
+    <div className="fit-section" data-testid="fit-numbers">
+      <h3>{text.numbers.heading}</h3>
+      {wearing.worn === null ? <p className="fit-note">{text.panel.needObject}</p>
+        : !measurement ? <p className="fit-note" data-testid="fit-not-measured">{text.numbers.notMeasured}</p>
+        : summary && <>
+          <p data-testid="fit-state-label" data-state={summary.state}><strong>{text.numbers.stateLabel}</strong> {stateText(lang, summary.state)}</p>
+          <ul className="fit-lines" data-testid="fit-lines">{summaryLines(lang, summary).map(line => <li key={line}>{line}</li>)}</ul>
+          {dial && <FitDial model={dial} summary={summary} lang={lang} />}
+        </>}
+    </div>
+
     <button type="button" className="button" onClick={onClose}>{text.panel.end}</button>
     <p className="small-muted">{text.panel.note}</p>
+    {children}
   </section>;
 }

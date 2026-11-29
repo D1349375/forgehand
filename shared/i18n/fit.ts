@@ -1,4 +1,6 @@
-import type { Measured, ScaleSource } from '../body';
+import type { FitClass, FitSummary, Measured, ScaleSource } from '../body';
+import { classRuns } from '../fit';
+import { CLASS_CHARS } from '../fit-constants';
 import { formatMm } from '../fit-text';
 import { defineText } from './define';
 import type { Lang } from './lang';
@@ -22,6 +24,90 @@ export const FIT_UI = defineText({
       sideNone: '尚未偵測到手',
       end: '結束試戴',
       note: '量測值只留在這個瀏覽器分頁，關閉攝影機就清除。',
+      toggle: '試戴',
+      stageLabel: '試戴',
+      needObject: '請先建立或載入一個物件。',
+    },
+    status: {
+      off: '正在開啟攝影機。',
+      loading: '正在載入手部追蹤模型（第一次約 20–30 秒）。',
+      searching: '讓手掌和手腕入鏡；手肘也入鏡時，前臂方向更準。',
+      tracking: '已戴上。試著翻掌或移動前臂。',
+      noObject: '已追蹤到手臂。請建立或載入一個物件來試戴。',
+      'load-error': '無法載入手部追蹤模型。請確認網路連線，結束後重新開啟試戴。',
+      'track-error': '視訊追蹤已中斷。請結束後重新開啟試戴。',
+    },
+    wear: {
+      sideHeading: '戴在哪隻手',
+      sideLeftButton: '戴在左手',
+      sideRightButton: '戴在右手',
+      sideAuto: '自動偵測',
+      objectHeading: '穿戴的物件',
+      objectLabel: '改戴其他物件',
+      ringHeading: '環形零件',
+      ringLabel: '環形零件',
+      ringAuto: '自動選擇',
+      ringByPart: (p: { name: string }) => `依零件「${p.name}」的環形定位`,
+      ringByBody: '依物件外形定位',
+      ringAxisX: '以 X 軸定位',
+      ringAxisY: '以 Y 軸定位',
+      ringAxisZ: '以 Z 軸定位',
+      closureHeading: '開合方式',
+      closureClosed: '封閉',
+      closureOpen: '開口',
+      closureClasp: '有扣環或可打開',
+      closureDisabled: '這個物件沒有環繞手腕的部分。',
+      placementHeading: '位置與傾斜',
+      slide: '位置',
+      tilt: '傾斜',
+      roll: '轉動',
+      increase: (p: { name: string }) => `${p.name} 增加`,
+      decrease: (p: { name: string }) => `${p.name} 減少`,
+      reset: '回到預設位置',
+      badgeSlide: (p: { value: string }) => `調整位置 ${p.value} mm`,
+      badgeTilt: (p: { value: string }) => `調整傾斜 ${p.value}°`,
+      badgeRoll: (p: { value: string }) => `轉動 ${p.value}°`,
+      handHint: '用另一隻手捏住物件拖曳：沿著手臂拖曳是移動，橫過手臂是傾斜；握拳像轉旋鈕可轉動。',
+    },
+    numbers: {
+      heading: '貼合結果',
+      notMeasured: '尚未量測手腕',
+      stateLabel: '貼合狀態',
+      inner: (p: { inner: string; wrist: string; spare: string }) => `內圍 ${p.inner} mm · 手腕 ${p.wrist}· 餘量 ${p.spare} mm`,
+      opening: (p: { deg: string; side: string }) => `開口 ${p.deg}°（${p.side}）`,
+      tightest: (p: { mm: string; side: string }) => `最緊 ${p.mm} mm（${p.side}）`,
+      loosest: (p: { mm: string; side: string }) => `最鬆 ${p.mm} mm（${p.side}）`,
+      range: (p: { cls: string; side: string; from: string; to: string }) => `${p.cls}：${p.side} ${p.from}°–${p.to}°`,
+      noRing: '這個物件沒有環繞手腕的部分，只顯示位置。',
+      cannotPass: '封閉手環的內圍小於手掌最寬處，戴不進去。可加大內圍或改成有扣環。',
+      state: {
+        fits: '合適',
+        presses: '壓迫',
+        loose: '偏鬆',
+        mixed: '部分壓迫、部分偏鬆',
+        'cannot-pass': '套不過手掌',
+        open: '開口',
+        'no-ring': '沒有環',
+      },
+      classFits: '合適',
+      classPresses: '壓迫',
+      classLoose: '偏鬆',
+      sideBack: '手背側',
+      sideThumb: '拇指側',
+      sidePalm: '掌心側',
+      sidePinky: '小指側',
+    },
+    dial: {
+      label: '手腕與環的貼合圖（沿著手臂看）',
+      wrist: '手腕截面',
+    },
+    debug: {
+      line: (p: { fps: string; fpsMedian: string; fpsMin: string; seg: string; interval: string; age: string; source: string; k: string; spread: string; jitter: string; fitMs: string; mainMs: string }) =>
+        `追蹤 ${p.fps} fps（中位數 ${p.fpsMedian}、最低 ${p.fpsMin}）· 分割 ${p.seg} ms／間隔 ${p.interval} ms · 遮罩 ${p.age} ms 前 · 來源 ${p.source}，k ${p.k} · 比例誤差 ${p.spread}% · 抖動 ${p.jitter} mm · 貼合計算 ${p.fitMs} ms · 主執行緒 ${p.mainMs} ms`,
+      burst: (p: { min: string }) => `量測期間最低 ${p.min} fps`,
+      record: '開始記錄',
+      stop: '停止並下載',
+      recording: (p: { frames: string }) => `記錄中：${p.frames} 幀`,
     },
     source: {
       heading: '尺寸來源',
@@ -35,7 +121,7 @@ export const FIT_UI = defineText({
       heading: '量手腕',
       width: { button: '量寬度', title: '第 1 步：寬度', instruction: '手掌朝向鏡頭，手腕放鬆，保持不動。' },
       thickness: { button: '量厚度', title: '第 2 步：厚度', instruction: '把手腕轉 90°，讓拇指朝上。' },
-      passage: { button: '量手掌最寬處', title: '第 3 步：手掌最寬處', instruction: '把拇指收向小指，手掌朝向鏡頭。', note: '只有封閉的手環需要這一步。' },
+      passage: { button: '量手掌最寬處', title: '第 3 步：手掌最寬處', instruction: '把拇指收向小指，手掌朝向鏡頭。', note: '只有封閉的手環需要這一步。', skipped: '這個物件不是封閉的手環，不需要這一步。' },
       stop: '停止量測',
       again: '重新量測',
       progress: (p: { n: number; total: number }) => `已記錄 ${p.n} / ${p.total} 幀`,
@@ -115,6 +201,90 @@ export const FIT_UI = defineText({
       sideNone: 'no hand detected yet',
       end: 'Stop try-on',
       note: 'Measurements stay in this browser tab and are cleared when the camera turns off.',
+      toggle: 'Try on',
+      stageLabel: 'Try-on',
+      needObject: 'Create or load an object first.',
+    },
+    status: {
+      off: 'Turning the camera on.',
+      loading: 'Loading the hand tracking model (about 20 to 30 seconds the first time).',
+      searching: 'Show your palm and wrist to the camera. The forearm direction is more accurate when the elbow is in view too.',
+      tracking: 'Worn. Try turning your palm or moving your forearm.',
+      noObject: 'The arm is tracked. Create or load an object to try it on.',
+      'load-error': 'The hand tracking model could not load. Check the network connection, stop the try-on and start it again.',
+      'track-error': 'Video tracking stopped. Stop the try-on and start it again.',
+    },
+    wear: {
+      sideHeading: 'Which hand',
+      sideLeftButton: 'Wear on left hand',
+      sideRightButton: 'Wear on right hand',
+      sideAuto: 'Detect automatically',
+      objectHeading: 'Worn object',
+      objectLabel: 'Wear another object',
+      ringHeading: 'Ring part',
+      ringLabel: 'Ring part',
+      ringAuto: 'Choose automatically',
+      ringByPart: (p: { name: string }) => `Placed by the ring of the part "${p.name}"`,
+      ringByBody: 'Placed by the shape of the object',
+      ringAxisX: 'Place by the X axis',
+      ringAxisY: 'Place by the Y axis',
+      ringAxisZ: 'Place by the Z axis',
+      closureHeading: 'Opening',
+      closureClosed: 'Closed',
+      closureOpen: 'Open',
+      closureClasp: 'Has a clasp or opens',
+      closureDisabled: 'This object has no part that goes around the wrist.',
+      placementHeading: 'Position and tilt',
+      slide: 'Position',
+      tilt: 'Tilt',
+      roll: 'Turn',
+      increase: (p: { name: string }) => `${p.name} up`,
+      decrease: (p: { name: string }) => `${p.name} down`,
+      reset: 'Back to the default position',
+      badgeSlide: (p: { value: string }) => `Adjusting position ${p.value} mm`,
+      badgeTilt: (p: { value: string }) => `Adjusting tilt ${p.value}°`,
+      badgeRoll: (p: { value: string }) => `Turning ${p.value}°`,
+      handHint: 'Pinch the object with your other hand and drag: along the arm slides it, across the arm tilts it. A fist twisted like a knob turns it.',
+    },
+    numbers: {
+      heading: 'Fit result',
+      notMeasured: 'The wrist is not measured yet',
+      stateLabel: 'Fit state',
+      inner: (p: { inner: string; wrist: string; spare: string }) => `Inside ${p.inner} mm · wrist ${p.wrist} · spare ${p.spare} mm`,
+      opening: (p: { deg: string; side: string }) => `Opening ${p.deg}° (${p.side})`,
+      tightest: (p: { mm: string; side: string }) => `Tightest ${p.mm} mm (${p.side})`,
+      loosest: (p: { mm: string; side: string }) => `Loosest ${p.mm} mm (${p.side})`,
+      range: (p: { cls: string; side: string; from: string; to: string }) => `${p.cls}: ${p.side} ${p.from}°–${p.to}°`,
+      noRing: 'This object has no part that goes around the wrist, so only its position is shown.',
+      cannotPass: 'The inside of a closed bracelet is smaller than the widest part of the hand, so it cannot go on. Make the inside bigger or give it a clasp.',
+      state: {
+        fits: 'Fits',
+        presses: 'Presses',
+        loose: 'Loose',
+        mixed: 'Presses in places, loose in others',
+        'cannot-pass': 'Cannot pass the hand',
+        open: 'Open',
+        'no-ring': 'No ring',
+      },
+      classFits: 'Fits',
+      classPresses: 'Presses',
+      classLoose: 'Loose',
+      sideBack: 'back of the hand',
+      sideThumb: 'thumb side',
+      sidePalm: 'palm side',
+      sidePinky: 'little-finger side',
+    },
+    dial: {
+      label: 'Fit of the ring on the wrist, seen along the arm',
+      wrist: 'Wrist section',
+    },
+    debug: {
+      line: (p: { fps: string; fpsMedian: string; fpsMin: string; seg: string; interval: string; age: string; source: string; k: string; spread: string; jitter: string; fitMs: string; mainMs: string }) =>
+        `tracking ${p.fps} fps (median ${p.fpsMedian}, min ${p.fpsMin}) · segmenter ${p.seg} ms / every ${p.interval} ms · mask ${p.age} ms old · source ${p.source}, k ${p.k} · scale spread ${p.spread}% · jitter ${p.jitter} mm · fit ${p.fitMs} ms · main thread ${p.mainMs} ms`,
+      burst: (p: { min: string }) => `lowest during measuring ${p.min} fps`,
+      record: 'Start recording',
+      stop: 'Stop and download',
+      recording: (p: { frames: string }) => `Recording: ${p.frames} frames`,
     },
     source: {
       heading: 'Size source',
@@ -128,7 +298,7 @@ export const FIT_UI = defineText({
       heading: 'Measure the wrist',
       width: { button: 'Measure width', title: 'Step 1: width', instruction: 'Face your palm to the camera, relax the wrist and hold still.' },
       thickness: { button: 'Measure thickness', title: 'Step 2: thickness', instruction: 'Turn the wrist 90° so the thumb points up.' },
-      passage: { button: 'Measure widest hand', title: 'Step 3: widest part of the hand', instruction: 'Fold the thumb toward the little finger, palm to the camera.', note: 'Only a closed ring needs this step.' },
+      passage: { button: 'Measure widest hand', title: 'Step 3: widest part of the hand', instruction: 'Fold the thumb toward the little finger, palm to the camera.', note: 'Only a closed ring needs this step.', skipped: 'This object is not a closed ring, so this step is not needed.' },
       stop: 'Stop measuring',
       again: 'Measure again',
       progress: (p: { n: number; total: number }) => `Recorded ${p.n} of ${p.total} frames`,
@@ -198,6 +368,64 @@ export const FIT_UI = defineText({
     },
   },
 });
+
+const CLASS_OF_CHAR: Record<string, FitClass> = { [CLASS_CHARS.fits]: 'fits', [CLASS_CHARS.presses]: 'presses', [CLASS_CHARS.loose]: 'loose' };
+
+/** The side of the wrist for a body angle: 0 back of the hand, 90 thumb side, 180 palm side, 270 little-finger side (R54). */
+export function sideName(lang: Lang, angleDeg: number): string {
+  const text = FIT_UI[lang].numbers;
+  const angle = ((angleDeg % 360) + 360) % 360;
+  if (angle < 45 || angle >= 315) return text.sideBack;
+  if (angle < 135) return text.sideThumb;
+  if (angle < 225) return text.sidePalm;
+  return text.sidePinky;
+}
+
+/** The class of a fit in `lang`. */
+export function className(lang: Lang, cls: FitClass): string {
+  const text = FIT_UI[lang].numbers;
+  return cls === 'fits' ? text.classFits : cls === 'presses' ? text.classPresses : text.classLoose;
+}
+
+/** The angle ranges of every class of a summary, worst first: presses, loose, fits (R54), as `壓迫：拇指側 60°–110°`. */
+export function rangeLines(lang: Lang, summary: FitSummary): string[] {
+  const order: FitClass[] = ['presses', 'loose', 'fits'];
+  const runs = classRuns(summary.classes);
+  return order.flatMap(cls => runs.filter(run => CLASS_OF_CHAR[run.cls] === cls).map(run => FIT_UI[lang].numbers.range({
+    cls: className(lang, cls), side: sideName(lang, run.midDeg), from: formatMm(run.fromDeg), to: formatMm(run.toDeg),
+  })));
+}
+
+/**
+ * The numbers of R54 as lines: inner perimeter with the wrist and the spare (or the opening, or the notice of an object
+ * without a ring), the tightest and the loosest point, and the class ranges. Each number carries its source (R8).
+ */
+export function summaryLines(lang: Lang, summary: FitSummary): string[] {
+  const text = FIT_UI[lang].numbers;
+  if (summary.state === 'no-ring') return [text.noRing];
+  const lines: string[] = [];
+  if (summary.openingDeg !== null && summary.openingAtDeg !== null) lines.push(text.opening({ deg: formatMm(summary.openingDeg), side: sideName(lang, summary.openingAtDeg) }));
+  else if (summary.innerMm !== null) lines.push(text.inner({ inner: formatMm(summary.innerMm), wrist: measuredText(lang, summary.wrist), spare: formatMm(summary.spareMm ?? 0) }));
+  if (summary.state === 'cannot-pass') lines.push(text.cannotPass);
+  else {
+    lines.push(
+      text.tightest({ mm: formatMm(summary.minGap.mm), side: sideName(lang, summary.minGap.angleDeg) }),
+      text.loosest({ mm: formatMm(summary.maxGap.mm), side: sideName(lang, summary.maxGap.angleDeg) }),
+      ...rangeLines(lang, summary),
+    );
+  }
+  return lines;
+}
+
+/** The text of the state of a summary (R51): 合適, 壓迫, 偏鬆 or one of the combined states. */
+export const stateText = (lang: Lang, state: FitSummary['state']): string => FIT_UI[lang].numbers.state[state];
+
+/** The badge next to the object while a hand adjusts it (R40): `調整位置 +12 mm`, `調整傾斜 8°`, `轉動 30°`. */
+export function badgeText(lang: Lang, kind: 'slide' | 'tilt' | 'roll', value: number): string {
+  const text = FIT_UI[lang].wear;
+  const shown = `${value > 0 ? '+' : ''}${formatMm(value)}`;
+  return kind === 'slide' ? text.badgeSlide({ value: shown }) : kind === 'tilt' ? text.badgeTilt({ value: shown }) : text.badgeRoll({ value: shown });
+}
 
 /** The name of a scale source in `lang`. */
 export const sourceName = (lang: Lang, source: ScaleSource): string => FIT_UI[lang].source[source];
