@@ -141,6 +141,8 @@ export interface ShowBodyOptions {
   luma?: number;
   /** Edge ramp of the mask in mask pixels. Default 1. */
   blurMaskPx?: number;
+  /** Show the hands but send no mask: the pretend segmenter answers frames without `mask` (Task 5: the age of the mask runs out). */
+  noMask?: boolean;
 }
 export interface ShownBody {
   /** What a correct measurement sees: the scale at the first hand, the forearm in frame pixels, the wrist and the hand direction. */
@@ -193,7 +195,7 @@ export async function showBody(page: Page, options: ShowBodyOptions): Promise<Sh
     if (!state) throw new Error('installFakeBody was not called');
     state.message = { type: 'body', hands: value.hands, band: value.band, luma: value.luma ?? state.message.luma };
     state.channel.postMessage(state.message);
-  }, { hands, band, luma: options.luma });
+  }, { hands, band: options.noMask ? null : band, luma: options.luma });
   return shown;
 }
 

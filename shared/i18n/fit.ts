@@ -102,8 +102,8 @@ export const FIT_UI = defineText({
       wrist: '手腕截面',
     },
     debug: {
-      line: (p: { fps: string; fpsMedian: string; fpsMin: string; seg: string; interval: string; age: string; source: string; k: string; spread: string; jitter: string; fitMs: string; mainMs: string }) =>
-        `追蹤 ${p.fps} fps（中位數 ${p.fpsMedian}、最低 ${p.fpsMin}）· 分割 ${p.seg} ms／間隔 ${p.interval} ms · 遮罩 ${p.age} ms 前 · 來源 ${p.source}，k ${p.k} · 比例誤差 ${p.spread}% · 抖動 ${p.jitter} mm · 貼合計算 ${p.fitMs} ms · 主執行緒 ${p.mainMs} ms`,
+      line: (p: { fps: string; fpsMedian: string; fpsMin: string; seg: string; interval: string; age: string; lag: string; occlusion: string; light: string; source: string; k: string; spread: string; jitter: string; fitMs: string; mainMs: string; extraMs: string }) =>
+        `追蹤 ${p.fps} fps（中位數 ${p.fpsMedian}、最低 ${p.fpsMin}）· 分割 ${p.seg} ms／間隔 ${p.interval} ms · 遮罩 ${p.age} ms 前（拍攝到收到 ${p.lag} ms，${p.occlusion}）· 光線 ${p.light} · 來源 ${p.source}，k ${p.k} · 比例誤差 ${p.spread}% · 抖動 ${p.jitter} mm · 貼合計算 ${p.fitMs} ms · 主執行緒 ${p.mainMs} ms（額外繪製 ${p.extraMs} ms）`,
       burst: (p: { min: string }) => `量測期間最低 ${p.min} fps`,
       record: '開始記錄',
       stop: '停止並下載',
@@ -279,8 +279,8 @@ export const FIT_UI = defineText({
       wrist: 'Wrist section',
     },
     debug: {
-      line: (p: { fps: string; fpsMedian: string; fpsMin: string; seg: string; interval: string; age: string; source: string; k: string; spread: string; jitter: string; fitMs: string; mainMs: string }) =>
-        `tracking ${p.fps} fps (median ${p.fpsMedian}, min ${p.fpsMin}) · segmenter ${p.seg} ms / every ${p.interval} ms · mask ${p.age} ms old · source ${p.source}, k ${p.k} · scale spread ${p.spread}% · jitter ${p.jitter} mm · fit ${p.fitMs} ms · main thread ${p.mainMs} ms`,
+      line: (p: { fps: string; fpsMedian: string; fpsMin: string; seg: string; interval: string; age: string; lag: string; occlusion: string; light: string; source: string; k: string; spread: string; jitter: string; fitMs: string; mainMs: string; extraMs: string }) =>
+        `tracking ${p.fps} fps (median ${p.fpsMedian}, min ${p.fpsMin}) · segmenter ${p.seg} ms / every ${p.interval} ms · mask ${p.age} ms old (capture to arrival ${p.lag} ms, ${p.occlusion}) · light ${p.light} · source ${p.source}, k ${p.k} · scale spread ${p.spread}% · jitter ${p.jitter} mm · fit ${p.fitMs} ms · main thread ${p.mainMs} ms (extra passes ${p.extraMs} ms)`,
       burst: (p: { min: string }) => `lowest during measuring ${p.min} fps`,
       record: 'Start recording',
       stop: 'Stop and download',

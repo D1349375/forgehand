@@ -113,7 +113,8 @@ export function wornObjects(ws: Pick<Workspace, 'objects' | 'joints'>, rootId: s
 
 export type RingKind = 'closed' | 'open' | 'none';
 
-const PLACEHOLDER_WRIST: WristMeasurement = {
+/** An average wrist, for what needs a wrist before any measurement: the ring kind, and the contact shadow of the worn view. */
+export const PLACEHOLDER_WRIST: WristMeasurement = {
   side: 'right',
   width: { mm: 60, source: 'estimate', spreadMm: null },
   thickness: { mm: 40, source: 'estimate', spreadMm: null },

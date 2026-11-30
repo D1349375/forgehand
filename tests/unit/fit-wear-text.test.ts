@@ -1,9 +1,5 @@
-import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_PLACEMENT } from '../../shared/body';
-import { CLASS_COLORS } from '../../shared/fit-constants';
-import { buildFitRibbon } from '../../src/fit/fit-ribbon';
-import { openCuff } from '../fixtures/fit-bracelet';
 import { demoBracelet } from '../../shared/demo-bracelet';
 import { evaluateFit } from '../../shared/fit';
 import { badgeText, className, FIT_UI, rangeLines, sideName, stateText, summaryLines } from '../../shared/i18n/fit';
@@ -81,35 +77,7 @@ describe('the adjustment badge and the status line', () => {
   });
 });
 
-describe('the fit ribbon on the object (R53)', () => {
-  it('draws a strip along the inner rim at both band edges, coloured per angle, and nothing for an open angle', () => {
-    const { inner, analysis } = verdict(150);
-    const ribbon = buildFitRibbon(inner!, analysis.angles)!;
-    expect(ribbon.name).toBe('fit-ribbon');
-    const position = ribbon.geometry.getAttribute('position');
-    const color = ribbon.geometry.getAttribute('color');
-    // 72 segments at each of the two edges, four vertices each.
-    expect(position.count).toBe(2 * 72 * 4);
-    expect(color.count).toBe(position.count);
-    // The strips lie at the band edges (y = +-9 mm, within the 18 mm band) and inside the inner surface (24 mm at the face, minus 0.3).
-    const ys = Array.from({ length: position.count }, (_, i) => position.getY(i));
-    expect(Math.max(...ys)).toBeLessThanOrEqual(9 + 1e-6);
-    expect(Math.min(...ys)).toBeGreaterThanOrEqual(-9 - 1e-6);
-    // 150 mm on this bracelet is amber at the face and green at the sides: both colours are in the strip.
-    const amber = new THREE.Color(CLASS_COLORS.loose), green = new THREE.Color(CLASS_COLORS.fits);
-    const has = (target: THREE.Color) => Array.from({ length: color.count }, (_, i) => Math.abs(color.getX(i) - target.r) + Math.abs(color.getY(i) - target.g) + Math.abs(color.getZ(i) - target.b) < 1e-5).some(Boolean);
-    expect(has(amber)).toBe(true);
-    expect(has(green)).toBe(true);
-    ribbon.geometry.dispose();
-    (ribbon.material as THREE.Material).dispose();
-    // An open ring leaves a gap: fewer segments than a closed one.
-    const cuff = evaluateFit({ parts: openCuff(), choice: null, wrist: wristMeasurement(58, 38), placement: DEFAULT_PLACEMENT, closure: 'closed', clearanceMm: 13, sign: 1 });
-    const open = buildFitRibbon(cuff.inner!, cuff.analysis.angles)!;
-    expect(open.geometry.getAttribute('position').count).toBeLessThan(2 * 72 * 4);
-    expect(buildFitRibbon({ ...cuff.inner!, distanceMm: cuff.inner!.distanceMm.map(row => row.map(() => null)) }, cuff.analysis.angles)).toBeNull();
-  });
-});
-
+// The fit ribbon on the object has its own file now: tests/unit/fit-ribbon.test.ts.
 describe('the fit dial (R56)', () => {
   it('places the inner profile by body angle: back of the hand up, thumb side to the right', () => {
     const evaluation = verdict(150);

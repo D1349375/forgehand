@@ -13,7 +13,7 @@ import type { HandSource } from '../hands/useHandTracking';
 import type { ArmSide } from '../try-on/arm-pose';
 import { AdjustMachine, adjustLossMs, type AdjustAnchor } from './adjust';
 import { axesOf, poseHand, type WearSample } from './anchor';
-import { bodySign, pictureSide, ringKind, trueSide, wornObjects, type RingKind, type WornObject } from './placement';
+import { bodySign, PLACEHOLDER_WRIST, pictureSide, ringKind, trueSide, wornObjects, type RingKind, type WornObject } from './placement';
 import type { FitStore } from './store';
 import type { BodyViewWorn } from './wear-view';
 
@@ -60,6 +60,20 @@ function stableObjects(previous: readonly WornObject[] | null, next: WornObject[
     return before.objectId === entry.objectId && before.model === entry.model && before.matrix.equals(entry.matrix as Matrix4);
   });
   return same ? previous : next;
+}
+
+/** How long the placement must rest before the contact shadow's gaps are recomputed, in milliseconds. */
+const CONTACT_SETTLE_MS = 300;
+
+/** A value that follows `value` once it has stayed the same for `ms`: during a drag it keeps its old value. */
+function useSettled<T>(value: T, ms: number): T {
+  const [shown, setShown] = useState(value);
+  useEffect(() => {
+    if (Object.is(shown, value)) return;
+    const timer = window.setTimeout(() => setShown(value), ms);
+    return () => window.clearTimeout(timer);
+  }, [value, ms, shown]);
+  return shown;
 }
 
 /** A value that follows `value`, but changes at most once in `ms`; the last change always arrives. */
@@ -125,12 +139,21 @@ export function useWearing(options: {
     return result;
   }, [parts, snapshot.ring, measurement, placement, snapshot.closure, snapshot.clearance.mm, side]);
   const summary = evaluation?.analysis.summary ?? null;
+  // The contact shadow needs the gap to the skin even before a measurement: then the fit on an average wrist (never shown as a map or as numbers).
+  // It is recomputed only when the placement has rested for a moment, so a drag on the main thread never pays for it.
+  const restingPlacement = useSettled(snapshot.placement, CONTACT_SETTLE_MS);
+  const contact = useMemo<FitEvaluation | null>(() => {
+    if (evaluation || !parts.length) return evaluation;
+    return evaluateFit({
+      parts, choice: snapshot.ring, wrist: PLACEHOLDER_WRIST, placement: restingPlacement, closure: snapshot.closure, clearanceMm: snapshot.clearance.mm, sign: bodySign(side),
+    });
+  }, [evaluation, parts, snapshot.ring, restingPlacement, snapshot.closure, snapshot.clearance.mm, side]);
 
   const arm = useMemo(() => (measurement ? armProfileOf(measurement) : defaultArm()), [measurement]);
   const k = snapshot.calibration?.k ?? 1;
   const worn = useMemo<BodyViewWorn | null>(() => (wornId && objects.length
-    ? { rootId: wornId, objects, ring: ring?.frame ?? null, placement: snapshot.placement, mirrored, k, fit: evaluation, arm }
-    : null), [wornId, objects, ring, snapshot.placement, mirrored, k, evaluation, arm]);
+    ? { rootId: wornId, objects, ring: ring?.frame ?? null, placement: snapshot.placement, mirrored, k, fit: evaluation, contact, arm }
+    : null), [wornId, objects, ring, snapshot.placement, mirrored, k, evaluation, contact, arm]);
 
   // The other hand adjusts the placement (R37 to R41): a pure machine fed from the shared tracking, with no React render per frame.
   const langRef = useRef(lang);

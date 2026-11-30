@@ -1,13 +1,16 @@
 import * as THREE from 'three';
 import type { AngleFit } from '../../shared/fit';
-import { CLASS_COLORS, FIT_RIBBON_INSET_MM, FIT_RIBBON_WIDTH_MM } from '../../shared/fit-constants';
+import { CLASS_COLORS, FIT_RIBBON_LIFT_MM, FIT_RIBBON_OVERLAP_MM, FIT_RIBBON_WIDTH_MM, PROFILE_EDGE_INSET_MM } from '../../shared/fit-constants';
 import type { InnerProfile } from '../../shared/fit-geometry';
 
 /**
- * The fit ribbon (body fit design 8.5, R53): a strip along the inner rim at each of the two band edges, coloured per angle with the
- * class colours (green fits, vermilion presses, amber loose), so the map sits on the object where it presses. The strip is built in the
- * ring frame in millimetres, `FIT_RIBBON_WIDTH_MM` wide and `FIT_RIBBON_INSET_MM` inside the inner surface, and is hidden by the depth
- * proxy of the arm like the object itself. An angle where the ring is open has no strip.
+ * The fit ribbon (body fit design 8.5, R53, as changed by decision 27a): a coloured strip beside each of the two band edges, coloured per
+ * angle with the class colours (green fits, vermilion presses, amber loose), so the map is where the camera sees it. Task 4 drew it on the
+ * inner rim, which is edge-on from the front and hidden by the arm; the strip now lies on the skin, reaches `FIT_RIBBON_WIDTH_MM` past the
+ * band edge and `FIT_RIBBON_OVERLAP_MM` back under it, so the object covers its inner end and there is no seam. The skin at an angle is the
+ * inner surface moved by that angle's gap (`AngleFit.gapMm`), and the strip floats `FIT_RIBBON_LIFT_MM` above it, which keeps the depth
+ * stand-in of the arm from hiding it where the object presses. The strip is built in the ring frame in millimetres. An angle where the ring is
+ * open has no strip.
  */
 
 const COLOR_OF: Record<string, THREE.Color> = {
@@ -16,7 +19,7 @@ const COLOR_OF: Record<string, THREE.Color> = {
   a: new THREE.Color(CLASS_COLORS.loose),
 };
 
-/** The ribbon mesh for an inner profile and the class of each of its angles (`AngleFit.cls`, in the profile's order), or null without a closed stretch. */
+/** The ribbon mesh for an inner profile and the class and gap of each of its angles (`AngleFit`, in the profile's order), or null without a closed stretch. */
 export function buildFitRibbon(inner: InnerProfile, angles: readonly AngleFit[]): THREE.Mesh | null {
   const n = inner.anglesDeg.length;
   const slices = inner.sliceMm.length;
@@ -24,23 +27,27 @@ export function buildFitRibbon(inner: InnerProfile, angles: readonly AngleFit[])
   const positions: number[] = [];
   const colors: number[] = [];
   const indices: number[] = [];
-  const half = FIT_RIBBON_WIDTH_MM / 2;
-  // The two outermost slices are the band edges; the strip lies inside the band, its outer edge on the band edge.
+  // The two outermost slices are the band edges; each gets a strip on its side of the band.
   for (const row of [0, slices - 1]) {
-    const y = inner.sliceMm[row]!;
-    const centre = y - Math.sign(y) * (FIT_RIBBON_WIDTH_MM / 2 - 0.5);
+    const side = Math.sign(inner.sliceMm[row]!) || 1;
+    const edge = inner.halfWidthMm > 0 ? inner.halfWidthMm : Math.abs(inner.sliceMm[row]!) + PROFILE_EDGE_INSET_MM;
+    const yInner = side * (edge - FIT_RIBBON_OVERLAP_MM);
+    const yOuter = side * (edge + FIT_RIBBON_WIDTH_MM);
+    const radii = inner.distanceMm[row]!.map((distance, j) => {
+      const gap = angles[j]!.gapMm;
+      return distance === null || distance === undefined || gap === null ? null : Math.max(1, distance - gap) + FIT_RIBBON_LIFT_MM;
+    });
     for (let j = 0; j < n; j++) {
       const k = (j + 1) % n;
-      const a = inner.distanceMm[row]![j];
-      const b = inner.distanceMm[row]![k];
+      const a = radii[j];
+      const b = radii[k];
       const color = COLOR_OF[angles[j]!.cls];
       if (a === null || b === null || a === undefined || b === undefined || !color) continue;
       const first = positions.length / 3;
-      for (const [angle, distance] of [[inner.anglesDeg[j]!, a], [inner.anglesDeg[k]!, b]] as const) {
+      for (const [angle, radius] of [[inner.anglesDeg[j]!, a], [inner.anglesDeg[k]!, b]] as const) {
         const theta = angle * Math.PI / 180;
-        const radius = Math.max(0, distance - FIT_RIBBON_INSET_MM);
-        for (const side of [-half, half]) {
-          positions.push(radius * Math.sin(theta), centre + side, radius * Math.cos(theta));
+        for (const y of [yInner, yOuter]) {
+          positions.push(radius * Math.sin(theta), y, radius * Math.cos(theta));
           colors.push(color.r, color.g, color.b);
         }
       }

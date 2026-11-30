@@ -69,14 +69,20 @@ export function FitDebug({ mode, source, store, bodyFit, wearing, lang }: {
     if (mode === 'off') return;
     const masks: number[] = [];
     const gaps: number[] = [];
+    const lags: number[] = [];
     let lastMaskAt: number | null = null;
+    // The age of a mask counts from the capture of its frame, which is what the occlusion lags by (R59); `lags` is capture to arrival.
+    let lastCapturedAt: number | null = null;
     const off = source.subscribe(frame => {
       recorder.current.push(frame);
       if (!frame.mask) return;
       masks.push(frame.mask.ms);
       if (masks.length > 30) masks.shift();
       if (lastMaskAt !== null) { gaps.push(frame.receivedAt - lastMaskAt); if (gaps.length > 30) gaps.shift(); }
+      lags.push(frame.receivedAt - frame.capturedAt);
+      if (lags.length > 30) lags.shift();
       lastMaskAt = frame.receivedAt;
+      lastCapturedAt = frame.capturedAt;
     });
     let ticks = 0;
     const timer = window.setInterval(() => {
@@ -91,9 +97,11 @@ export function FitDebug({ mode, source, store, bodyFit, wearing, lang }: {
       setLine(FIT_UI[current.lang].debug.line({
         fps: fixed(source.rate()), fpsMedian: fixed(stats?.median), fpsMin: fixed(stats?.min),
         seg: masks.length ? fixed(median(masks), 0) : '-', interval: gaps.length ? fixed(median(gaps), 0) : '-',
-        age: lastMaskAt === null ? '-' : fixed(now - lastMaskAt, 0),
+        age: lastCapturedAt === null ? '-' : fixed(now - lastCapturedAt, 0), lag: lags.length ? fixed(median(lags), 0) : '-',
+        occlusion: dataset.fitOcclusion ?? '-', light: dataset.fitLight ?? '-',
         source: sourceName(current.lang, store.derived().source), k: k.toFixed(3),
         spread: dataset.fitScaleSpread ?? '-', jitter: dataset.fitJitter ?? '-', fitMs: fixed(current.wearing.evalMs.current, 1), mainMs: dataset.fitMs ?? '-',
+        extraMs: dataset.fitExtraMs ?? '-',
       }));
       setBurst(stats?.burstMin === null || stats === null ? '' : FIT_UI[current.lang].debug.burst({ min: fixed(stats.burstMin) }));
       setRecorded(recorder.current.count);

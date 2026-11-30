@@ -23,7 +23,7 @@ Rules for every item, whichever way it is started:
   - Full instructions: the "Task 3" section below.
 - [x] 4. Wearing any object, adjusting by hand, stability and the fit map
   - Full instructions: the "Task 4" section below.
-- [ ] 5. Looks worn: occlusion by the real arm, contact shadow, light from the video
+- [x] 5. Looks worn: occlusion by the real arm, contact shadow, light from the video
   - Full instructions: the "Task 5" section below.
 - [ ] 6. The agent closes the loop: attach_to_body, fit_to_body, the fit card, README
   - Full instructions: the "Task 6" section below.
@@ -214,7 +214,7 @@ The user's own object (and its joined objects) is worn on the wrist at true size
 
 ## Task 5 — Looks worn: occlusion by the real arm, contact shadow, light from the video
 
-`[ ]` · P0 · R58–R62
+`[x]` · P0 · R58–R62
 
 The mask hides the far side of the worn object behind the real arm (skin or sleeve), a soft contact shadow sits where the object meets the skin, and the lighting follows the video's brightness.
 

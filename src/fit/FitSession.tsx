@@ -8,6 +8,7 @@ import type { WearSample } from './anchor';
 import { FitDebug, type FitDebugMode } from './FitDebug';
 import { FitPanel, type FitPanelState } from './FitPanel';
 import type { FitStore } from './store';
+import type { BodySensors } from './occlusion';
 import type { BodyFitApi } from './useBodyFit';
 import { useWearing, type AdjustBadgeHandle } from './useWearing';
 import type { BodyView } from './wear-view';
@@ -44,6 +45,18 @@ export function FitSession({ store, bodyFit, workspace, wornId, onWornChange, ar
     bodyView.worn = wearing.worn;
     return () => { bodyView.worn = null; };
   }, [bodyView, wearing.worn]);
+
+  // The wrist mask and the luma of the camera picture go straight to the scene, which uploads the mask to the GPU (R58 to R61). Nothing
+  // here renders, and the mask never leaves the page.
+  useEffect(() => {
+    const sensors: BodySensors = { mask: null, luma: null };
+    bodyView.sensors = sensors;
+    const off = source.subscribe(frame => {
+      if (frame.mask) sensors.mask = { mask: frame.mask, frame: { width: frame.width, height: frame.height }, capturedAt: frame.capturedAt };
+      if (frame.luma !== undefined) sensors.luma = { value: frame.luma, at: frame.receivedAt };
+    });
+    return () => { off(); bodyView.sensors = undefined; };
+  }, [bodyView, source]);
 
   // `worn` only while an object is really worn: the arm is tracked and there is an object to show on it (R77).
   const state: FitPanelState = !cameraOn ? 'loading'

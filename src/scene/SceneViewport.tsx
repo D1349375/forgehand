@@ -897,7 +897,15 @@ export const SceneViewport = forwardRef<SceneHandle, Props>(function SceneViewpo
       }
       const wearStart = performance.now();
       wearView?.setWorn(worn);
-      const armChanged = wearView?.update(bodyView?.sample.current ?? null, Boolean(bodyView), now);
+      const armChanged = wearView?.update(bodyView?.sample.current ?? null, Boolean(bodyView), now, bodyView?.sensors);
+      if (wearView) {
+        // R62: what the worn view does with the mask, the shadow and the light; written only when a value changes.
+        const state = wearView.state;
+        const data = renderer.domElement.dataset;
+        if (data.fitOcclusion !== state.occlusion) data.fitOcclusion = state.occlusion;
+        if (data.fitShadow !== state.shadow) data.fitShadow = state.shadow;
+        if (data.fitLight !== state.light) data.fitLight = state.light;
+      }
       if (!needsRender && !changed && !armChanged) return;
       renderer.domElement.dataset.cameraPosition = camera.position.toArray().map((value) => value.toFixed(4)).join(',');
       renderer.domElement.dataset.cameraTarget = controls.target.toArray().map((value) => value.toFixed(4)).join(',');
@@ -914,6 +922,11 @@ export const SceneViewport = forwardRef<SceneHandle, Props>(function SceneViewpo
           data.fitScaleSpread = spread === null ? '-' : (spread * 100).toFixed(1);
           const jitter = wearView.anchor.jitterMm(2000);
           data.fitJitter = jitter === null ? '-' : jitter.toFixed(2);
+          // Main-thread time of the extra work of Task 5 (mask upload, light, the occlusion pass) per drawn frame, and the mask's age.
+          const extra = wearView.takeExtraMs();
+          data.fitExtraMs = extra === null ? '-' : extra.toFixed(2);
+          const age = wearView.state.maskAgeMs;
+          data.fitMaskAge = age === null ? '-' : age.toFixed(0);
           wearMs = 0; wearFrames = 0; wearReported = now;
         }
       }

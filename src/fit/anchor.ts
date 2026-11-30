@@ -343,6 +343,29 @@ export class AnchorSmoother {
     return Math.sqrt(points.reduce((sum, point) => sum + (point.x - mx) ** 2 + (point.y - my) ** 2, 0) / points.length);
   }
 
+  /**
+   * The filtered wrist at time `t` (the clock of `WearSample.capturedAt`), in frame heights, interpolated between tracking results;
+   * a time before the first result gives the first, a time after the last the last. Null before any result or without a scale. The mask
+   * of a frame is moved by the difference between now and this (body fit R59).
+   */
+  positionAt(t: number): { x: number; y: number } | null {
+    const scale = this.scale.current;
+    const points = this.recent;
+    if (scale === null || !points.length) return null;
+    let x: number, y: number;
+    if (t <= points[0]!.t) { x = points[0]!.x; y = points[0]!.y; }
+    else if (t >= points[points.length - 1]!.t) { x = points[points.length - 1]!.x; y = points[points.length - 1]!.y; }
+    else {
+      let i = 1;
+      while (points[i]!.t < t) i++;
+      const a = points[i - 1]!, b = points[i]!;
+      const f = (t - a.t) / (b.t - a.t);
+      x = a.x + (b.x - a.x) * f;
+      y = a.y + (b.y - a.y) * f;
+    }
+    return { x: x / scale, y: y / scale };
+  }
+
   reset(): void {
     this.track = null;
     this.gone = true;

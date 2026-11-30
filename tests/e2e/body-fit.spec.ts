@@ -1,7 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { demoBraceletModel } from '../../shared/demo-bracelet';
 import { ellipsePerimeter } from '../../shared/ellipse';
-import { CARD_LONG_MM, CARD_SHORT_MM, DEFAULT_BAND_OFFSET_MM } from '../../shared/fit-constants';
-import { installFakeBody, showBody, type ShownBody } from './fake-body';
+import { CARD_LONG_MM, CARD_SHORT_MM, CLASS_COLORS, DEFAULT_BAND_OFFSET_MM, MASK_MAX_AGE_MS } from '../../shared/fit-constants';
+import type { ModelSpec } from '../../shared/model';
+import { hideBody, installFakeBody, showBody, type ShownBody } from './fake-body';
+import { colorDistance, countNear, decodePng, meanColor } from './png';
 
 /**
  * Body fit, Task 3 (spec body-fit): the fit panel, the guided wrist measurement, the tape input and the card calibration,
@@ -69,7 +73,7 @@ test.afterEach(() => {
 });
 
 /** Shows a right hand with a forearm of `widthMm` and returns what a correct measurement sees. `second` adds the other hand (Task 4). */
-async function showArm(page: Page, widthMm: number, extra: { luma?: number; second?: { at: { x: number; y: number }; pinchM: number } } = {}): Promise<ShownBody> {
+async function showArm(page: Page, widthMm: number, extra: { luma?: number; noMask?: boolean; second?: { at: { x: number; y: number }; pinchM: number } } = {}): Promise<ShownBody> {
   const rect = await page.evaluate(() => {
     const box = (document.querySelector('video.camera-video') as HTMLVideoElement).getBoundingClientRect();
     return { left: box.left, top: box.top, width: box.width, height: box.height };
@@ -558,4 +562,255 @@ test('?fit=record offers the landmark recorder, which downloads a file the user 
   await page.getByRole('button', { name: '停止並下載', exact: true }).click();
   const file = await download;
   expect(file.suggestedFilename()).toMatch(/^forgehand-fit-recording-\d{8}-\d{4}\.json$/);
+});
+
+// ---------------------------------------------------------------------------
+// Task 5: looks worn: occlusion by the real arm, contact shadow, light from the video
+
+const hexColor = (value: string): [number, number, number] => [parseInt(value.slice(1, 3), 16), parseInt(value.slice(3, 5), 16), parseInt(value.slice(5, 7), 16)];
+
+/** Opens the page with a model that a routed design returns (no model call), then starts fitting. */
+async function openCustom(page: Page, model: ModelSpec, query = ''): Promise<void> {
+  await page.route('**/api/status', route => route.fulfill({ json: { configured: true, provider: 'codex', model: 'test-double-not-a-real-model' } }));
+  await page.route('**/api/generate', route => route.fulfill({ json: {
+    design: { status: 'ready', explanation: 'test double', model }, source: 'codex', model: 'test-double-not-a-real-model', elapsedMs: 5,
+    requestId: route.request().postDataJSON().requestId,
+  } }));
+  await page.goto(`/${query}`);
+  await page.getByLabel('物件描述', { exact: true }).fill('a bracelet with a big red case');
+  await page.getByRole('button', { name: '生成 3D 草案', exact: true }).click();
+  await expect(page.getByTestId('scene-canvas')).toHaveAttribute('data-model-name', model.name);
+  await page.getByRole('button', { name: '試戴', exact: true }).click();
+  await expect(page.getByTestId('fit-panel')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => (document.querySelector('video.camera-video') as HTMLVideoElement | null)?.videoWidth ?? 0)).toBeGreaterThan(0);
+  apiRequests.length = 0;
+  page.on('request', request => { if (/\/api\//.test(request.url())) apiRequests.push(request.url()); });
+}
+
+/** The demo bracelet with a large red case (50 x 42 mm, so it reaches 12 mm past the band on both sides): its far side is easy to tell from its ghost. */
+function redCaseBracelet(): ModelSpec {
+  const model = structuredClone(demoBraceletModel());
+  model.name = 'Task 5 pixel check';
+  const box = model.parts.find(part => part.id === 'case')!;
+  box.dimensions = { x: 0.05, y: 0.042, z: 0.011 };
+  box.color = '#ff3b30';
+  return model;
+}
+
+/** Client pixels of a point of the arm: `across` mm across the forearm and `along` mm from the band centre toward the elbow. */
+async function armPoints(page: Page, shown: ShownBody): Promise<{ at: (across: number, along: number) => { x: number; y: number }; pxPerMm: number }> {
+  const centreFrame = {
+    x: shown.wristPx!.x - shown.distal!.x * DEFAULT_BAND_OFFSET_MM / shown.mmPerPx!,
+    y: shown.wristPx!.y - shown.distal!.y * DEFAULT_BAND_OFFSET_MM / shown.mmPerPx!,
+  };
+  const centre = await frameToClient(page, centreFrame, shown.frame);
+  const pxPerMm = centre.scale / shown.mmPerPx!;
+  const elbow = { x: -shown.distal!.x, y: -shown.distal!.y };
+  const side = { x: -elbow.y, y: elbow.x };
+  return { pxPerMm, at: (across, along) => ({ x: centre.x + (side.x * across + elbow.x * along) * pxPerMm, y: centre.y + (side.y * across + elbow.y * along) * pxPerMm }) };
+}
+
+const readNumber = async (page: Page, name: string): Promise<number> => Number(await canvasOf(page).getAttribute(name));
+
+test('with a mask the occlusion is mask and the shadow is on; without masks for 1.5 s it is the stand-in alone; the mask comes back', async ({ page }) => {
+  await openFit(page, '', 'bracelet');
+  const canvas = canvasOf(page);
+  await showArm(page, 58);
+  await expect(canvas).toHaveAttribute('data-fit-occlusion', 'mask');
+  await expect(canvas).toHaveAttribute('data-fit-shadow', 'on');
+  // The mask in use is fresh: the debug numbers of the scene are written twice a second.
+  await expect.poll(() => readNumber(page, 'data-fit-mask-age')).toBeLessThan(MASK_MAX_AGE_MS);
+  // Hands without masks: the last mask is used until it is 1.5 s old, then the stand-in alone hides the far side.
+  await showArm(page, 58, { noMask: true });
+  await expect.poll(() => canvas.getAttribute('data-fit-occlusion'), { timeout: MASK_MAX_AGE_MS + 6000 }).toBe('proxy');
+  await expect(canvas).toHaveAttribute('data-fit-shadow', 'on');
+  await showArm(page, 58);
+  await expect(canvas).toHaveAttribute('data-fit-occlusion', 'mask');
+  // Taking the object off turns all three off.
+  await page.getByRole('button', { name: '結束試戴', exact: true }).click();
+  await expect(canvas).toHaveAttribute('data-fit-occlusion', 'off');
+  await expect(canvas).toHaveAttribute('data-fit-shadow', 'off');
+});
+
+test('a segmenter that cannot load leaves the stand-in alone, with the shadow still on', async ({ context, page }) => {
+  await installFakeBody(context, { segmenter: 'error' });
+  await openFit(page, '', 'bracelet');
+  await showArm(page, 58);
+  await expect(page.getByTestId('fit-panel')).toHaveAttribute('data-fit-state', 'worn');
+  await expect(canvasOf(page)).toHaveAttribute('data-fit-occlusion', 'proxy');
+  await expect(canvasOf(page)).toHaveAttribute('data-fit-shadow', 'on');
+});
+
+test('the light follows the luma of the video: 0.2 lowers it toward 0.44, and a bright picture raises it', async ({ page }) => {
+  await openFit(page, '', 'bracelet');
+  const canvas = canvasOf(page);
+  await showArm(page, 58, { luma: 0.45 });
+  await expect(canvas).toHaveAttribute('data-fit-light', '1.00');
+  await showArm(page, 58, { luma: 0.2 });
+  // The luma travels with the mask request, which comes every 0.7 to 1.2 s on the test machine, so within 2 s the factor has started down (the filter's 0.5 s time constant does the rest).
+  await expect.poll(() => readNumber(page, 'data-fit-light'), { timeout: 2000, intervals: [100] }).toBeLessThan(0.9);
+  await expect.poll(() => readNumber(page, 'data-fit-light'), { timeout: 6000, intervals: [100] }).toBeLessThan(0.48);
+  expect(await readNumber(page, 'data-fit-light')).toBeGreaterThan(0.4);
+  await showArm(page, 58, { luma: 0.9 });
+  await expect.poll(() => readNumber(page, 'data-fit-light'), { timeout: 8000, intervals: [100] }).toBeGreaterThan(1.5);
+  expect(await readNumber(page, 'data-fit-light')).toBeLessThanOrEqual(1.6);
+});
+
+/**
+ * Design 12.2: the far side of the ring where the mask shows the arm is only a ghost, and where it does not it is drawn at full colour.
+ * The red case is turned to the far side (roll 180). The forearm mask is 14 mm wide while the case is 50 mm wide, and the case reaches 12 mm
+ * past the band, so beside the band there are far-side case pixels both inside the mask (across 0 to 3 mm) and outside it (14 to 17 mm).
+ */
+async function farSideColors(page: Page, query: string, tag: string) {
+  await openCustom(page, redCaseBracelet(), query);
+  const canvas = canvasOf(page);
+  const shown = await showArm(page, 14);
+  await expect(page.getByTestId('fit-panel')).toHaveAttribute('data-fit-state', 'worn');
+  const roll = page.getByTestId('fit-placement-input-rollDeg');
+  await roll.fill('180');
+  await roll.press('Enter');
+  // A half turn wraps to -180 (R35).
+  await expect(roll).toHaveValue('-180');
+  await expect(canvas).toHaveAttribute('data-fit-occlusion', 'mask');
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.waitForTimeout(1500);
+  await expect(canvas).toHaveAttribute('data-fit-occlusion', 'mask');
+  const { at, pxPerMm } = await armPoints(page, shown);
+  const centre = at(0, 0);
+  const clip = { x: Math.max(0, Math.round(centre.x - 190)), y: Math.max(0, Math.round(centre.y - 150)), width: 380, height: 330 };
+  const png = await page.screenshot({ clip });
+  mkdirSync('artifacts/local', { recursive: true });
+  writeFileSync(`artifacts/local/body-fit-task5-${tag}.png`, png);
+  await page.getByTestId('viewport').screenshot({ path: `artifacts/local/body-fit-task5-${tag}-viewport.png` });
+  const image = decodePng(png);
+  const read = (across: number, along: number) => { const p = at(across, along); return meanColor(image, p.x - clip.x, p.y - clip.y, 1); };
+  // The picture behind, on the same row: the arm's stand-in and the object are not there.
+  const background = [read(60, 14), read(-60, 14)].map(c => c.map(v => v / 2)).reduce((a, c) => a.map((v, i) => v + c[i]!), [0, 0, 0]);
+  const distance = (across: number, along: number) => colorDistance(read(across, along), background);
+  const inside = [0, 3, -3].map(a => distance(a, 14));
+  const outside = [14, -14, 17, -17].map(a => distance(a, 14));
+  const median = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)]!;
+  const result = { inside: median(inside), outside: median(outside), background, pxPerMm, details: { inside, outside } };
+  console.log(`far-side pixels (${tag}): colour distance from the picture behind, inside the mask ${result.inside.toFixed(1)}, outside ${result.outside.toFixed(1)}`);
+  return result;
+}
+
+test('pixel check: the far side is a ghost where the arm mask is and full colour outside it', async ({ page }) => {
+  const result = await farSideColors(page, '', 'occlusion-mask');
+  // Outside the mask the red case is at full colour, far from the picture behind it.
+  expect(result.outside).toBeGreaterThan(80);
+  // Inside the mask only the ghost (0.3 of the colour, a little darker with the shadow) shows: clearly something, and well below full colour.
+  expect(result.inside).toBeGreaterThan(12);
+  expect(result.inside).toBeLessThan(0.6 * result.outside);
+});
+
+test('pixel check with ?armBack=0: no ghost, so the case is gone where the mask is and still full colour outside it', async ({ page }) => {
+  const result = await farSideColors(page, '?armBack=0', 'occlusion-armback0');
+  expect(result.outside).toBeGreaterThan(80);
+  // Only the soft shadow is left inside the mask.
+  expect(result.inside).toBeLessThan(0.3 * result.outside);
+});
+
+test('the fit map is visible from the front on the worn demo bracelet with a tape value of 154 mm (screenshot)', async ({ page }) => {
+  await openFit(page, '', 'bracelet');
+  const shown = await showArm(page, 58);
+  await typeTape(page, 154);
+  await expect(page.getByTestId('fit-state-label')).toBeVisible();
+  await expect(canvasOf(page)).toHaveAttribute('data-arm-preview', 'visible');
+  await expect(canvasOf(page)).toHaveAttribute('data-fit-occlusion', 'mask');
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.waitForTimeout(1500);
+  const { at } = await armPoints(page, shown);
+  const centre = at(0, 0);
+  const clip = { x: Math.max(0, Math.round(centre.x - 120)), y: Math.max(0, Math.round(centre.y - 90)), width: 240, height: 180 };
+  const png = await page.screenshot({ clip });
+  mkdirSync('artifacts/local', { recursive: true });
+  writeFileSync('artifacts/local/body-fit-task5-fitmap-front.png', png);
+  await page.getByTestId('viewport').screenshot({ path: 'artifacts/local/body-fit-task5-fitmap-front-viewport.png' });
+  const count = (file: Buffer, hex: string) => countNear(decodePng(file), hexColor(hex), 40);
+  // 154 mm on this bracelet: the strips beside the band edges are green where the camera sees them (the amber face is behind the case).
+  const green = count(png, CLASS_COLORS.fits);
+  console.log(`fit map pixels in the clip at 154 mm: green ${green}`);
+  expect(green).toBeGreaterThan(8);
+  // The same strips turn vermilion on a thick wrist and amber on a thin one, with the colours of the fit classes.
+  for (const [tape, hex, name] of [[200, CLASS_COLORS.presses, 'presses'], [125, CLASS_COLORS.loose, 'loose']] as const) {
+    await typeTape(page, tape);
+    await expect(page.getByTestId('fit-state-label')).toHaveAttribute('data-state', name);
+    await page.waitForTimeout(1200);
+    const shot = await page.screenshot({ clip });
+    writeFileSync(`artifacts/local/body-fit-task5-fitmap-front-${tape}.png`, shot);
+    const found = count(shot, hex);
+    console.log(`fit map pixels in the clip at ${tape} mm: ${name} ${found}`);
+    expect(found).toBeGreaterThan(8);
+  }
+});
+
+test('the numbers of the looks-worn passes: the age of the mask and the main-thread time of the extra passes (test machine)', async ({ page }) => {
+  await openFit(page, '?fit=debug', 'bracelet');
+  await showArm(page, 58);
+  await typeTape(page, 154);
+  await expect(canvasOf(page)).toHaveAttribute('data-fit-occlusion', 'mask');
+  const line = page.getByTestId('fit-debug-line');
+  // The debug line shows the mask's age since its capture, the capture-to-arrival time, the occlusion mode, the light and the extra passes.
+  await expect(line).toContainText(/遮罩 \d+ ms 前（拍攝到收到 \d+ ms，mask）/, { timeout: 20_000 });
+  await expect(line).toContainText(/光線 \d\.\d\d/);
+  await expect(line).toContainText(/額外繪製 [\d.]+ ms/);
+  const ages: number[] = [];
+  const extra: number[] = [];
+  const total: number[] = [];
+  for (let i = 0; i < 16; i++) {
+    await page.waitForTimeout(500);
+    const data = await canvasOf(page).evaluate(element => ({ age: element.dataset.fitMaskAge, extra: element.dataset.fitExtraMs, total: element.dataset.fitMs }));
+    if (data.age && data.age !== '-') ages.push(Number(data.age));
+    if (data.extra && data.extra !== '-') extra.push(Number(data.extra));
+    if (data.total && data.total !== '-') total.push(Number(data.total));
+  }
+  const median = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)] ?? Number.NaN;
+  const summary = {
+    note: 'test machine, PLAYWRIGHT_GPU as run; not the user laptop',
+    samples: extra.length, maskAgeMs: { median: median(ages), max: Math.max(...ages) },
+    extraPassesMs: { median: median(extra), max: Math.max(...extra) }, wholeWearViewMs: { median: median(total), max: Math.max(...total) },
+    debugLine: await line.textContent(),
+  };
+  mkdirSync('artifacts/local', { recursive: true });
+  writeFileSync('artifacts/local/body-fit-task5-numbers.json', JSON.stringify(summary, null, 2));
+  console.log(JSON.stringify(summary));
+  expect(ages.length).toBeGreaterThan(5);
+  // A mask that arrives late (a stall of the test machine) can be older than the limit for a moment; the typical age is well under it.
+  expect(median(ages)).toBeLessThan(MASK_MAX_AGE_MS);
+  expect(extra.length).toBeGreaterThan(5);
+  // Design 4.4: under 2.5 ms for the extra passes.
+  expect(median(extra)).toBeLessThan(2.5);
+});
+
+test('a tape value typed while the arm is out of view keeps the bracelet visible when the arm comes back (review of Task 5)', async ({ page }) => {
+  await openFit(page, '', 'bracelet');
+  const canvas = canvasOf(page);
+  let shown = await showArm(page, 58);
+  await expect(canvas).toHaveAttribute('data-arm-preview', 'visible');
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.waitForTimeout(1500);
+  const shot = async () => {
+    const { at } = await armPoints(page, shown);
+    const centre = at(0, 0);
+    const clip = { x: Math.max(0, Math.round(centre.x - 120)), y: Math.max(0, Math.round(centre.y - 90)), width: 240, height: 180 };
+    return { image: decodePng(await page.screenshot({ clip })), centre: { x: centre.x - clip.x, y: centre.y - clip.y } };
+  };
+  // The case faces the camera at the band centre: its drawn colour, and how many pixels of the clip have it.
+  const before = await shot();
+  const caseColor = meanColor(before.image, before.centre.x, before.centre.y, 2);
+  const caseBefore = countNear(before.image, caseColor, 30);
+  expect(caseBefore).toBeGreaterThan(200);
+  // The arm leaves the picture and the bracelet fades out; the tape value is typed then (a new fit map is built while nothing is shown).
+  await hideBody(page);
+  await expect(canvas).toHaveAttribute('data-arm-preview', 'hidden', { timeout: 10_000 });
+  await typeTape(page, 160);
+  await expect(page.getByTestId('fit-state-label')).toBeVisible();
+  shown = await showArm(page, 58);
+  await expect(canvas).toHaveAttribute('data-arm-preview', 'visible');
+  await page.waitForTimeout(1500);
+  const after = await shot();
+  const caseAfter = countNear(after.image, caseColor, 30);
+  console.log(`case pixels before ${caseBefore}, after the tape value typed out of view ${caseAfter}`);
+  expect(caseAfter).toBeGreaterThan(0.5 * caseBefore);
 });

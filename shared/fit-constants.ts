@@ -191,8 +191,33 @@ export const TARGET_SCALE_SPREAD = 0.03;
 export const REPLAY_STILL_WINDOW_MS = 1000;
 /** A still stretch must last this long to count for the jitter and the scale spread (milliseconds). */
 export const REPLAY_STILL_MIN_MS = 1000;
-/** The fit ribbon along the inner rim: its width and how far inside the inner surface it lies, in millimetres (design 8.5). */
-export const FIT_RIBBON_WIDTH_MM = 1.5;
-export const FIT_RIBBON_INSET_MM = 0.3;
+/**
+ * The fit ribbon (design 8.5, as changed by decision 27a): a strip on the skin beside each band edge, so the camera sees it from the front.
+ * It reaches this far past the band edge, in millimetres, and lies this far above the skin so the arm's depth stand-in never hides it.
+ */
+export const FIT_RIBBON_WIDTH_MM = 3.5;
+export const FIT_RIBBON_LIFT_MM = 0.6;
+/** How far the ribbon reaches back under the band edge, so there is no seam at the edge (millimetres). */
+export const FIT_RIBBON_OVERLAP_MM = 1;
 /** The recorder keeps at most this many milliseconds of frames (design 8.6). */
 export const RECORDER_MAX_MS = 5 * 60 * 1000;
+// ---------------------------------------------------------------------------
+// Task 5: looks worn (design 9)
+/** A mask older than this (since its frame was captured) is not used; the depth stand-in then hides the far side alone (R59). */
+export const MASK_MAX_AGE_MS = 1500;
+/** The contact shadow fades out over this distance beyond each band edge, in millimetres (R60). */
+export const SHADOW_WIDTH_MM = 6;
+/** The darkest the contact shadow gets (opacity of black over the picture). */
+export const SHADOW_MAX = 0.35;
+/** The shadow reaches full strength when the band is this close to the skin, and fades out to nothing at this gap (millimetres, design 9). */
+export const SHADOW_GAP_MM = 4;
+/** Rows of the shadow across `SHADOW_WIDTH_MM`, and across the band's own width. */
+export const SHADOW_OUTER_ROWS = 4;
+export const SHADOW_UNDER_ROWS = 3;
+/** The light follows the video's luma: the factor is luma over `LIGHT_MID`, kept between these (R61). */
+export const LIGHT_MIN = 0.4;
+export const LIGHT_MAX = 1.6;
+/** The luma that gives the default light. Assumption: a typical indoor webcam picture averages about 0.45 on the sRGB luma. */
+export const LIGHT_MID = 0.45;
+/** Time constant of the light factor (milliseconds). */
+export const LIGHT_TAU_MS = 500;
