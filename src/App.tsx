@@ -1,10 +1,9 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { BufferGeometry } from 'three';
 import { assemblyOf } from '../shared/assembly';
 import { realignJoint } from '../shared/contact';
 import { demoModel } from '../shared/demo';
 import { demoBraceletModel } from '../shared/demo-bracelet';
-import { DEMO_TEXT } from '../shared/i18n/demo-bracelet';
 import { FIT_UI } from '../shared/i18n/fit';
 import { applyEditPlan, describeChanges, editConflicts, EditError, EditResultSchema, validateEditPlan, type EditPlan, type EditResult } from '../shared/edit';
 import { newJoint, recommendJoint } from '../shared/joint-rules';
@@ -51,17 +50,37 @@ import { LanguageSwitch } from './i18n/LanguageSwitch';
 import { useLang } from './i18n/LanguageProvider';
 import { PULL_OUT_MESSAGE } from './i18n/pull-out-text';
 import { AgentPanel } from './agent/AgentPanel';
-import { DetailModeSwitch } from './fidelity/DetailModeSwitch';
 import { loadDetailMode, saveDetailMode } from './fidelity/settings';
 import { HISTORY_TURN_LIMIT } from './agent/request';
 import type { StateEffects } from './agent/apply-state';
 import { useAgentRun } from './agent/useAgentRun';
-import { NumberField } from './ui/NumberField';
+import { CLOSE_LABELS, DOCK_TEXT, HUD_TEXT, PANEL_TITLES } from './i18n/workbench-text';
+import { CreatePanel } from './workbench/CreatePanel';
+import { DetailsPanel } from './workbench/DetailsPanel';
+import { DockPanel } from './workbench/DockPanel';
+import { zoneRectsFromDom } from './workbench/dom-zones';
+import { Hud, type HudToggle } from './workbench/Hud';
+import { useHudHeight, useNarrow } from './workbench/use-layout';
+import {
+  ArrivalGlow, ArrivalLine, ArrivalTag, CameraErrorLine, CameraLine, SnapLine, useMoments, WorkingLine,
+} from './workbench/moments';
+import { ObjectCaption, sourceLabelOf } from './workbench/ObjectCaption';
+import { DOCK_ORDER, initialPanels, panelStep, type PanelContext, type PanelId } from './workbench/panels';
+import { PartList } from './workbench/PartList';
+import { PartPanel } from './workbench/PartPanel';
+import { StartMessage } from './workbench/StartMessage';
+import { StatusBar } from './workbench/StatusBar';
+import { freeArea, rectHeight, rectWidth } from './workbench/zones';
 import { canApplyEdit, pickPart } from './workspace/app-rules';
 import { ObjectPanel } from './workspace/ObjectPanel';
 import { renameObject } from './workspace/object-panel';
 import { useWorkspace } from './workspace/useWorkspace';
 
+/** The panel context of a page that has just loaded: an empty workspace, so 生成與修改 starts open. */
+const NO_PANEL_CONTEXT: PanelContext = {
+  objectCount: 0, selectionCount: 0, jointIds: [], openJointId: null, mouseJoin: false, attention: false,
+  handDebug: false, agentRunning: false, agentAnswer: null, tryOn: false,
+};
 type ServiceStatus = { configured: boolean; provider: string; model: string; reason?: string };
 const providerLabel = (provider?: string) => provider === 'codex' ? 'Codex CLI' : provider === 'claude' ? 'Claude Code CLI' : 'OpenAI API';
 type Pending = { result: GenerationResult; startedAt: number };
@@ -225,6 +244,16 @@ export default function App() {
     sameAssembly: (a, b) => assemblyOf(store.current(), a).includes(b),
   });
   const handDebug = handDebugRequested(window.location.search);
+
+  // ---- The full-screen workbench (workbench-ui Task 3) ----
+  // Which panels are open is session state from the pure model in src/workbench/panels.ts: never part of the workspace, never an undo step.
+  const [panels, dispatchPanels] = useReducer(panelStep, null, () => initialPanels(NO_PANEL_CONTEXT));
+  /** A press on a panel's toggle asks its heading to take the focus once, when the panel appears. */
+  const [focusId, setFocusId] = useState<PanelId | null>(null);
+  const narrow = useNarrow();
+  useHudHeight();
+  // The little moments (decision 11): the object and joint counts and the hand status decide which line the status bar shows.
+  const moments = useMoments({ objectCount: workspace.objects.length, jointCount: workspace.joints.length, handState: handControlOn && !tryOnActive ? handControl.status.state : null });
 
   // Joints (assembly-joints). Everything shown is derived: checks, features and findings come from the workspace and the printer profile.
   /** Recomputed only when the objects, the joints or the printer profile change. */
@@ -696,6 +725,40 @@ export default function App() {
   // An agent run starting cancels the mouse join.
   useEffect(() => { if (agentActive) stepMouseJoin({ type: 'cancel' }); }, [agentActive]);
 
+  // The panel model's edges (requirement 13): the page tells it what changed, and it opens or closes a panel only on a change.
+  const panelContext: PanelContext = {
+    objectCount: workspace.objects.length, selectionCount: selected.length, jointIds: workspace.joints.map(joint => joint.id), openJointId: cardJointId,
+    mouseJoin: mouseJoin.step !== 'off', attention: Boolean(error || clarify || conflict || pending), handDebug: handControlOn && handDebug,
+    agentRunning: agent.status === 'running', agentAnswer: agent.reply ?? agent.error ?? null, tryOn: tryingOn,
+  };
+  const lastPanelContext = useRef(panelContext);
+  const panelContextKey = JSON.stringify(panelContext);
+  useEffect(() => {
+    const previous = lastPanelContext.current;
+    lastPanelContext.current = panelContext;
+    if (JSON.stringify(previous) !== panelContextKey) dispatchPanels({ type: 'context', prev: previous, next: panelContext });
+  }, [panelContextKey]);
+
+  /** A press on a toggle (the HUD, the hand's pinch tap later). Opening asks the heading for the focus; closing 接合 ends a mouse join (R21). */
+  function togglePanel(id: PanelId | 'agent') {
+    if (id === 'agent') { dispatchPanels({ type: 'agent', expanded: !panels.agentExpanded }); return; }
+    if (!panels.open.has(id)) setFocusId(id);
+    else if (id === 'joints') stepMouseJoin({ type: 'cancel' });
+    dispatchPanels({ type: 'toggle', id });
+  }
+  /** The close button and Esc. The focus goes back to the toggle (to the selected card for 零件) once the panel is gone (R16). */
+  function closePanel(id: PanelId | 'agent') {
+    if (id === 'agent') dispatchPanels({ type: 'agent', expanded: false });
+    else {
+      if (id === 'joints') stepMouseJoin({ type: 'cancel' });
+      dispatchPanels({ type: 'close', id });
+    }
+    window.setTimeout(() => {
+      const card = id === 'part' ? document.querySelector<HTMLElement>('.parts-tray button[aria-pressed="true"]') : null;
+      (card ?? document.getElementById(`toggle-${id}`))?.focus();
+    }, 0);
+  }
+
   function stepMouseJoin(event: MouseJoinEvent) {
     const result = mouseJoinStep(mouseJoinRef.current, event, store.current());
     if (result.state !== mouseJoinRef.current) { mouseJoinRef.current = result.state; setMouseJoin(result.state); }
@@ -795,17 +858,30 @@ export default function App() {
   // Keyboard shortcuts never fire while typing in a field.
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
-      if (agentActive) return; // undo, redo, Escape and Delete all change the model or selection
       const target = event.target as HTMLElement | null;
       if (target && (target.closest('input, textarea, select, [contenteditable="true"]'))) return;
+      const plain = !event.ctrlKey && !event.metaKey && !event.altKey;
+      // `/` and a panel's Esc change no data, so they work during an agent run too (requirements 16 and 20).
+      if (event.key === '/' && plain) {
+        event.preventDefault();
+        dispatchPanels({ type: 'agent', expanded: true });
+        document.getElementById('agent-instruction')?.focus();
+        return;
+      }
+      if (event.key === 'Escape') {
+        // Esc, in this order: a running mouse join; the panel the focus is in; then the selection and the drag mode.
+        if (mouseJoinRef.current.step !== 'off' && !agentActive) { stepMouseJoin({ type: 'cancel' }); return; }
+        const inPanel = target?.closest<HTMLElement>('[data-panel]');
+        const panelId = inPanel?.dataset.panel as PanelId | 'agent' | undefined;
+        if (panelId && (panelId !== 'agent' || panels.agentExpanded)) { closePanel(panelId); return; }
+        if (agentActive) return;
+        selectInActive([]); setTransformMode(null);
+        return;
+      }
+      if (agentActive) return; // undo, redo and Delete change the model or selection
       const key = event.key.toLowerCase();
       if ((event.ctrlKey || event.metaKey) && key === 'z') { event.preventDefault(); if (event.shiftKey) redo(); else undo(); }
       else if ((event.ctrlKey || event.metaKey) && key === 'y') { event.preventDefault(); redo(); }
-      else if (event.key === 'Escape') {
-        // Esc first puts a running mouse join away; only then does it clear the selection.
-        if (mouseJoinRef.current.step !== 'off') stepMouseJoin({ type: 'cancel' });
-        else { selectInActive([]); setTransformMode(null); }
-      }
       else if (event.key === 'Delete' && selected.length) { event.preventDefault(); removeSelected(); }
     };
     window.addEventListener('keydown', handler);
@@ -815,29 +891,113 @@ export default function App() {
   const editing = mode === 'edit' && Boolean(active);
   const selectedParts = active ? selected.map(id => active.model.parts.find(part => part.id === id)).filter((part): part is Part => Boolean(part)) : [];
   const single = selectedParts.length === 1 ? selectedParts[0]! : null;
-  const sourceBase = active?.source === 'demo' ? '示範資料 · 非 AI 生成' : `${providerLabel(active?.source)} 生成`;
-  const sourceLabel = active?.edited ? `${sourceBase} · 已修改` : sourceBase;
-  const busyText = busy ? `${message}（${elapsed.toFixed(1)} 秒）` : message;
-  const vector = (label: string, value: Vector, key: 'dimensions' | 'position' | 'rotation') => {
-    const config = key === 'rotation' ? { scale: 1, min: -360, max: 360, digits: 1, unit: '°' }
-      : key === 'dimensions' ? { scale: MM, min: 1, max: 100_000, digits: 1, unit: 'mm' } : { scale: MM, min: -100_000, max: 100_000, digits: 1, unit: 'mm' };
-    return <fieldset className="vector-field"><legend>{label}<small>{config.unit}</small></legend>
-      {(['x', 'y', 'z'] as const).map(axis => <NumberField key={axis} label={`${label} ${axis.toUpperCase()}`} value={value[axis]} scale={config.scale} min={config.min} max={config.max} digits={config.digits} disabled={agentActive}
-        onCommit={number => single && updatePart(single.id, { [key]: { ...value, [axis]: number } } as Partial<Part>)} />)}
-    </fieldset>;
+  const sourceLabel = active ? sourceLabelOf(lang, active, providerLabel) : '';
+  const handLine = handControlOn && handControl.status.state !== 'hidden' ? handControl.status : null;
+  const tryOnLine = tryingOn ? {
+    state: armTracking.status,
+    text: armTracking.status === 'tracking' && !wornId ? FIT_UI[lang].status.noObject : FIT_UI[lang].status[armTracking.status],
+    warning: armTracking.status.endsWith('-error'),
+    stats: armTracking.stats,
+  } : null;
+
+  // ---- The full-screen workbench: panels, docks, framing and the little moments (workbench-ui Task 3) ----
+  const titles = PANEL_TITLES[lang];
+  const closeLabels = CLOSE_LABELS[lang];
+  const titleOf = (id: PanelId): string => id === 'fit' ? FIT_UI[lang].panel.title : id === 'export' ? HUD_TEXT[lang].exportKit : titles[id];
+  const dockProps = (id: Exclude<PanelId, 'export'>) => ({
+    id, title: titleOf(id), closeLabel: closeLabels[id as keyof typeof closeLabels],
+    focusOnOpen: focusId === id, onFocused: () => setFocusId(null), onClose: () => closePanel(id),
+  });
+  const toggles: HudToggle[] = [
+    { id: 'agent', title: titles.agent, open: panels.agentExpanded },
+    { id: 'create', title: titles.create, open: panels.open.has('create') },
+    ...(active && selected.length > 0 ? [{ id: 'part' as const, title: titles.part, open: panels.open.has('part') }] : []),
+    ...(active ? [
+      { id: 'objects' as const, title: titles.objects, open: panels.open.has('objects') },
+      { id: 'joints' as const, title: titles.joints, open: panels.open.has('joints') },
+      { id: 'printer' as const, title: titles.printer, open: panels.open.has('printer') },
+    ] : []),
+    { id: 'details', title: titles.details, open: panels.open.has('details') },
+    ...(tryingOn ? [{ id: 'fit' as const, title: titleOf('fit'), open: panels.open.has('fit') }] : []),
+    ...(handDebug ? [{ id: 'hand-debug' as const, title: titles['hand-debug'], open: panels.open.has('hand-debug') }] : []),
+  ];
+  const showStart = !active && !tryingOn;
+  const demoDisabled = agentActive || atLimit;
+  const working = Boolean(busy) || agent.status === 'running';
+  const tone = working ? <WorkingLine lang={lang} />
+    : camera === 'starting' ? <CameraLine lang={lang} kind="starting" />
+    : moments.tone === 'snap' ? <SnapLine lang={lang} />
+    : moments.tone === 'arrival' ? <ArrivalLine lang={lang} />
+    : moments.tone === 'found' ? <CameraLine lang={lang} kind="found" /> : null;
+  const framingArea = () => {
+    const free = freeArea(zoneRectsFromDom());
+    return { left: free.left, top: free.top, width: rectWidth(free), height: rectHeight(free) };
+  };
+  const panelContent: Partial<Record<PanelId, ReactNode>> = {
+    export: exportRequest && <Suspense key="export" fallback={<p className="notice" role="status">{DOCK_TEXT[lang].exportLoading}</p>}>
+      <ExportDialog workspace={workspace} printer={printer} request={exportRequest} viewDirection={() => sceneRef.current?.viewDirection() ?? null} onClose={() => setExportRequest(null)} />
+    </Suspense>,
+    create: panels.open.has('create') && <DockPanel key="create" {...dockProps('create')}>
+      <CreatePanel lang={lang} detailMode={detailMode} onDetailMode={changeDetailMode} agentActive={agentActive} hasActive={Boolean(active)} editing={editing} onMode={setMode}
+        prompt={prompt} onPrompt={setPrompt} onGenerate={() => void generate()} instruction={instruction} onInstruction={setInstruction} onEdit={() => void edit()}
+        selectedNames={selectedParts.map(part => part.name)} atLimit={atLimit} maxObjects={MAX_OBJECTS}
+        error={error} retryKind={lastFailed.current} onRetry={() => void (lastFailed.current === 'edit' ? edit() : generate())} clarify={clarify} editSummary={editSummary}
+        conflict={conflict ? { partNames: conflict.parts.map(part => part.name) } : null}
+        onApplyConflict={() => { if (conflict) applyEdit(conflict.result.plan, conflict.result, conflict.startedAt, conflict.objectId); }}
+        onKeepConflict={() => { setConflict(null); setMessage('已保留你的手動調整，未套用這次 AI 修改。'); }}
+        pending={pending ? { explanation: pending.result.design.explanation, assumptions: pending.result.design.model?.assumptions ?? [] } : null}
+        onAcceptPending={() => { if (pending) { applyResult(pending.result, pending.startedAt); setPending(null); } }}
+        onCancelPending={() => { setPending(null); setMessage('已取消近似方案，上一個成功模型仍可操作。'); }}
+        service={service ? { configured: service.configured, providerLabel: providerLabel(service.provider), model: service.model, reason: service.reason } : null}
+        onRecheck={() => void refreshService()} />
+    </DockPanel>,
+    part: active && panels.open.has('part') && <DockPanel key="part" {...dockProps('part')}>
+      <PartPanel lang={lang} partCount={active.model.parts.length} selectedParts={selectedParts} single={single} explode={explode} transformMode={transformMode} agentActive={agentActive} adjustError={adjustError}
+        onUpdate={(id, patch) => updatePart(id, patch)} onTransformMode={update => setTransformMode(update)} onRemove={removeSelected}
+        onDeselect={() => { selectInActive([]); setTransformMode(null); }} />
+    </DockPanel>,
+    objects: active && panels.open.has('objects') && <DockPanel key="objects" {...dockProps('objects')}>
+      <ObjectPanel objects={workspace.objects} activeObjectId={workspace.activeObjectId} disabled={agentActive} error={objectError}
+        onActivate={activateObject} onRename={renameObjectTo} onTransform={moveObject} onRemove={deleteObject} onMaterial={setObjectMaterial} />
+    </DockPanel>,
+    joints: active && panels.open.has('joints') && <DockPanel key="joints" {...dockProps('joints')}>
+      <JointPanel rows={jointRowList} showJoints={showJoints} mouseJoin={mouseJoin} mouseNotice={mouseNotice} error={jointError} disabled={agentActive}
+        openJointId={cardJointId} onToggleShow={() => setShowJoints(on => !on)} onOpen={id => { setOpenJointId(id); setCardError(''); }}
+        onStart={startMouseJoin} onConfirmJoin={confirmMouseJoin} onNextPair={() => stepMouseJoin({ type: 'next-pair' })} onCancelJoin={() => stepMouseJoin({ type: 'cancel' })}>
+        {cardModel && cardJointId && <JointCard model={cardModel} disabled={agentActive || mouseJoin.step !== 'off'} askDisabled={agentActive || Boolean(busy)} error={cardError} preview={previewState}
+            onNeeds={change => changeJoint(cardJointId, (ws, joint) => onNeeds(ws, joint, change, printer), JOINT_NOTICES.method)}
+            onMethod={kind => changeJoint(cardJointId, (ws, joint) => onMethod(joint, kind, recommendJoint(ws, cardJointId, printer)), JOINT_NOTICES.method)}
+            onParam={param => changeJoint(cardJointId, (_ws, joint) => onParam(joint, param), JOINT_NOTICES.method)}
+            onConfirm={() => changeJoint(cardJointId, () => onConfirm(), JOINT_NOTICES.confirmed)}
+            onUseRecommendation={() => changeJoint(cardJointId, ws => onRecommendation(recommendJoint(ws, cardJointId, printer)[0]!), JOINT_NOTICES.method)}
+            onRealign={() => commitJointChange(ws => realignJoint(ws, cardJointId), JOINT_NOTICES.realigned, setCardError)}
+            onPreview={target => void togglePrintPreview(target)}
+            onAskAgent={() => { stepMouseJoin({ type: 'cancel' }); void agent.run(cardModel.actions.askAgent); }}
+            onRemove={() => removeJointById(cardJointId)}
+            onClose={() => { setOpenJointId(null); setCardError(''); }} />}
+      </JointPanel>
+    </DockPanel>,
+    printer: active && panels.open.has('printer') && <DockPanel key="printer" ownHeading={false} {...dockProps('printer')}>
+      <PrinterPanel profile={printer} onChange={changePrinter} />
+    </DockPanel>,
+    details: panels.open.has('details') && <DockPanel key="details" {...dockProps('details')}>
+      <DetailsPanel lang={lang} model={active?.model ?? null} sourceLabel={sourceLabel} providerModel={active?.providerModel ?? ''} timing={timing} />
+    </DockPanel>,
+    // The fit session stays mounted while the panel is closed: it carries the wearing, which must not stop when the panel is dismissed.
+    fit: tryingOn && <DockPanel key="fit" keepMounted open={panels.open.has('fit')} {...dockProps('fit')}>
+      <FitSession store={fitStore} bodyFit={bodyFit} workspace={workspace} wornId={wornId} onWornChange={wearObject} armStatus={armTracking.status}
+        cameraOn={camera === 'on'} pictureSide={armTracking.side} mirrored={mirrored} source={tracking.source} sample={armTracking.sample} videoRef={videoRef}
+        badge={adjustBadge} bodyView={bodyView} debug={fitDebug} onClose={toggleTryOn} />
+    </DockPanel>,
   };
 
-  return <div className="app-shell">
-    <header className="topbar"><a className="brand" href="/" aria-label="Forgehand 工作台首頁"><span className="brand-icon">F</span><span>FORGEHAND<small>VOICE &amp; HAND 3D WORKBENCH</small></span></a><div className="phase-label"><span className="status-dot" />第二階段<span className="phase-divider">/</span>選取 · 調整 · 文字修改</div><LanguageSwitch disabled={false} disabledReason="" /></header>
-    <main className="workspace">
-      <section className="stage-column" aria-label="3D 與視訊展示">
-        <div className="section-heading"><div><span className="eyebrow">LIVE WORKSPACE</span><h1>把想法，放進視野。</h1></div><span className={`camera-badge ${camera === 'on' ? 'active' : ''}`}><span className="status-dot" />{camera === 'on' ? '攝影機已開啟' : camera === 'starting' ? '連接攝影機中' : '攝影機未開啟'}</span></div>
-        <div className={`viewport ${contrast ? 'high-contrast' : ''}`} data-testid="viewport">
-          <video ref={videoRef} muted playsInline autoPlay className={`camera-video ${camera === 'on' && !cameraHidden ? 'visible' : ''} ${mirrored ? 'mirrored' : ''}`} data-mirrored={mirrored} data-image-hidden={cameraHidden} aria-label="即時攝影機背景" />
-          <div className="viewport-shade" />
-          <SceneViewport ref={sceneRef} objects={workspace.objects} activeObjectId={workspace.activeObjectId} selectedIds={selected} transformMode={agentActive || mouseJoin.step !== 'off' ? null : transformMode} explode={explode}
+  return <div className="workbench" data-layout={narrow ? 'narrow' : 'wide'} data-tray={active ? 'true' : 'false'}>
+    <div className={`viewport ${contrast ? 'high-contrast' : ''}`} data-testid="viewport">
+      <video ref={videoRef} muted playsInline autoPlay className={`camera-video ${camera === 'on' && !cameraHidden ? 'visible' : ''} ${mirrored ? 'mirrored' : ''}`} data-mirrored={mirrored} data-image-hidden={cameraHidden} aria-label="即時攝影機背景" />
+      <div className="viewport-shade" />
+      <SceneViewport ref={sceneRef} objects={workspace.objects} activeObjectId={workspace.activeObjectId} selectedIds={selected} transformMode={agentActive || mouseJoin.step !== 'off' ? null : transformMode} explode={explode}
             joints={workspace.joints} marks={marks} showJoints={showJoints} joinPreview={joinPreview} printPreview={printPreviewProp}
-            bodyView={tryOnActive ? bodyView : undefined}
+            bodyView={tryOnActive ? bodyView : undefined} framingArea={framingArea}
             onPick={pick} onTransform={onTransform} onObjectMove={onObjectMove} workspace={workspace} onAssemble={onAssemble}
             onError={message => {
               setRenderError(message); setMessage('3D 顯示未完成，已保留上一個成功模型。');
@@ -854,111 +1014,39 @@ export default function App() {
             if (timed && timed.objectId === item.id) { setTiming(performance.now() - timed.startedAt); timingRef.current = null; }
             if (first) setMessage(item.source === 'demo' ? '示範模型已就緒。可拖曳旋轉、滾輪縮放，點擊零件即可選取。' : '3D 草案已建立。請旋轉檢查主要結構與分件，點擊零件即可選取。');
           }} />
-          {tryOnActive && <CardGuide bodyFit={bodyFit} />}
-          {tryOnActive && <AdjustBadge ref={adjustBadge} />}
-          {handControlOn && <HandOverlay ref={overlayRef} />}
-          <div className="stage-label"><span className="tiny-cross">＋</span>{tryingOn ? FIT_UI[lang].panel.stageLabel : '虛擬展示位置'}<span>{tryingOn ? '' : 'CONCEPT / 01'}</span></div>
-          {!active && !tryingOn && <div className="empty-scene"><div className="reticle"><span /><i /></div><h2>讓第一個想法成形</h2><p>描述物件的外形、顏色與組成，<br />在這裡旋轉檢視立體概念。</p><button className="button ghost" onClick={loadDemo} disabled={agentActive || atLimit}>載入示範模型</button></div>}
-          {active && <div className="model-caption"><span className="eyebrow">{sourceLabel}</span><h2 data-testid="model-name">{active.model.name}</h2><span>{active.model.parts.length} 個實際零件 · 概念草案{single ? ` · 已選取 ${single.name}` : selectedParts.length > 1 ? ` · 已選取 ${selectedParts.length} 個零件` : ''}{workspace.objects.length > 1 ? ` · 工作區 ${workspace.objects.length} 個物件` : ''}</span></div>}
-          <div className="orientation" aria-hidden="true"><span>Y</span><i />X <b>Z</b></div>
-          <div className="stage-footer"><span>拖曳旋轉 · 滾輪縮放 · 點擊選取（Shift 加選）</span><span>未固定於真實桌面</span></div>
-        </div>
-        <div className="stage-toolbar">
-          <div className="button-group">
-            <button className="button" onClick={() => camera === 'off' ? void startCamera() : stopCamera()}>{camera === 'off' ? '開啟攝影機' : camera === 'starting' ? '取消開啟' : '關閉攝影機'}</button>
-            <button className={`button ${tryingOn ? 'active' : ''}`} type="button" aria-pressed={tryingOn} disabled={(camera === 'starting' && !tryingOn) || agentActive}
-              onClick={toggleTryOn}>
-              {FIT_UI[lang].panel.toggle}
-            </button>
-            {camera === 'on' && <button className={`button ${handsOn ? 'active' : ''}`} type="button" aria-pressed={handsOn} onClick={() => setHandsOn(on => !on)}>手勢</button>}
-            {camera === 'on' && <button className={`button ${cameraHidden ? 'active' : ''}`} type="button" aria-pressed={cameraHidden} onClick={() => setCameraHidden(hidden => !hidden)}>隱藏鏡頭畫面</button>}
-            <label className="contrast-toggle"><input type="checkbox" checked={contrast} onChange={e => setContrast(e.target.checked)} />提高背景對比</label>
-          </div>
-          <div className="button-group"><button className="button" onClick={undo} disabled={!store.canUndo || agentActive} title="Ctrl+Z">復原</button><button className="button" onClick={redo} disabled={!store.canRedo || agentActive} title="Ctrl+Shift+Z">重做</button><button className="icon-button" onClick={() => sceneRef.current?.zoomOut()} aria-label="縮小" disabled={!active}>−</button><button className="icon-button" onClick={() => sceneRef.current?.zoomIn()} aria-label="放大" disabled={!active}>＋</button><button className="button" onClick={() => sceneRef.current?.reset()} disabled={!active}>重設視角</button><button className="button" type="button" onClick={() => setExportRequest({ scope: 'workspace', objectId: null })} disabled={workspace.objects.length === 0}>匯出套件</button></div>
-        </div>
-        {handControlOn && handControl.status.state !== 'hidden' && <p className={`notice hand-status ${['error', 'slow'].includes(handControl.status.state) ? 'warning' : ''}`} role="status" data-testid="hand-status" data-state={handControl.status.state}>{handControl.status.text}</p>}
-        {handControlOn && handDebug && <HandDebugPanel source={tracking.source} debug={handControl.debug} minFps={minFps} lossMs={lossMs} />}
-        {tryingOn && <p className={`notice ${armTracking.status.endsWith('-error') ? 'warning' : ''}`} role="status" data-testid="try-on-status" data-state={armTracking.status}>{armTracking.status === 'tracking' && !wornId ? FIT_UI[lang].status.noObject : FIT_UI[lang].status[armTracking.status]}
-          {armTracking.stats && <span className="small-muted" data-testid="try-on-stats"> · {armTracking.stats.delegate} · 每秒 {armTracking.stats.fps.toFixed(0)} 幀 · 辨識 {armTracking.stats.inferenceMs.toFixed(0)} ms · 偵測到手 {armTracking.stats.handFps.toFixed(0)}／對齊 {armTracking.stats.armFps.toFixed(0)} 次每秒{armTracking.stats.source && ` · 前臂依${armTracking.stats.source === 'elbow' ? '手肘' : '手部方向'}`}</span>}</p>}
-        {active && <div className="explode-toolbar"><button type="button" className={`button ${explode > 0 ? 'active' : ''}`} aria-pressed={explode > 0} disabled={agentActive} onClick={() => setExplodeAmount(explode > 0 ? 0 : 1)}>{explode > 0 ? '收回爆炸圖' : '爆炸圖'}</button>
-          <label className="explode-slider"><span>拆開程度</span><input type="range" min={0} max={100} step={1} value={Math.round(explode * 100)} aria-label="拆開程度" disabled={agentActive} onChange={event => setExplodeAmount(Number(event.target.value) / 100)} /><output>{Math.round(explode * 100)}%</output></label>
-          <span className="small-muted">依零件階層在本機計算，不改模型資料、不呼叫 AI；拆開時停用拖曳把手。</span></div>}
-        {cameraError && <p className="notice warning" role="alert">{cameraError}</p>}
-        {renderError && <p className="notice warning" role="alert">{renderError}</p>}
-        <div className="stage-note"><span className="note-index">01 /</span><p>青藍輪廓呈現零件邊界，琥珀色輪廓表示已選取。攝影機只在本機顯示；生成與修改服務接收你的文字與目前模型資料。</p></div>
-      </section>
-      <aside className="control-column">
-        {exportRequest && <Suspense fallback={<p className="notice" role="status">正在載入匯出功能…</p>}>
-          <ExportDialog workspace={workspace} printer={printer} request={exportRequest} viewDirection={() => sceneRef.current?.viewDirection() ?? null} onClose={() => setExportRequest(null)} />
-        </Suspense>}
-        {tryingOn && <FitSession store={fitStore} bodyFit={bodyFit} workspace={workspace} wornId={wornId} onWornChange={wearObject} armStatus={armTracking.status}
-          cameraOn={camera === 'on'} pictureSide={armTracking.side} mirrored={mirrored} source={tracking.source} sample={armTracking.sample} videoRef={videoRef}
-          badge={adjustBadge} bodyView={bodyView} debug={fitDebug} onClose={toggleTryOn} />}
-        <AgentPanel agent={agent} disabled={Boolean(busy)} />
-        <section className="panel prompt-panel">
-          <DetailModeSwitch value={detailMode} onChange={changeDetailMode} disabled={agentActive} />
-          {active && <div className="mode-switch" role="tablist" aria-label="文字用途"><button role="tab" aria-selected={editing} className={editing ? 'active' : ''} onClick={() => setMode('edit')}>修改目前模型</button><button role="tab" aria-selected={!editing} className={!editing ? 'active' : ''} onClick={() => setMode('create')}>生成新物件</button></div>}
-          {editing ? <>
-            <span className="eyebrow">EDIT THIS CONCEPT</span><h2>想怎麼修改？</h2><p className="muted">只會變更需要改的零件；說「這個」代表已選取的零件。</p>
-            <form onSubmit={e => { e.preventDefault(); void edit(); }}><label htmlFor="instruction">修改指示</label><textarea id="instruction" value={instruction} maxLength={4000} disabled={agentActive} onChange={e => setInstruction(e.target.value)} rows={4} placeholder="例如：四條桌腳加長到 50 公分，桌面跟著升高" />
-              <div className="input-meta"><span>{selectedParts.length ? `參考已選取：${selectedParts.map(part => part.name).join('、')}` : '未選取零件：套用到整個模型'}</span><span>{instruction.length}/4000</span></div>
-              <button className="button primary" type="submit" disabled={!instruction.trim() || agentActive}>套用修改 <span aria-hidden="true">↗</span></button></form>
-          </> : <>
-            <span className="eyebrow">CREATE A CONCEPT</span><h2>你想建立什麼？</h2><p className="muted">用自己的話描述，不需要固定指令。</p>
-            <form onSubmit={e => { e.preventDefault(); void generate(); }}><label htmlFor="prompt">物件描述</label><textarea id="prompt" value={prompt} maxLength={4000} disabled={agentActive} onChange={e => setPrompt(e.target.value)} rows={5} placeholder="例如：一個帶兩個鏡頭、右側裝橘色電池的手持裝置" /><div className="input-meta"><span>形狀 · 色彩 · 件數 · 配置</span><span>{prompt.length}/4000</span></div><button className="button primary" type="submit" disabled={!prompt.trim() || agentActive || atLimit}>生成 3D 草案 <span aria-hidden="true">↗</span></button></form>
-            {atLimit && <p className="notice warning" data-testid="object-limit">工作區最多 {MAX_OBJECTS} 個物件，請先刪除一個物件。</p>}
-          </>}
-          <div className="generation-status" aria-live="polite" role="status"><span className={`status-dot ${busy ? 'pulsing' : ''}`} /><span>{busyText}</span></div>
-          {busy && <button className="text-button" onClick={() => { invalidateRequest(); setMessage('已取消等待，目前模型仍可操作。'); }}>{busy === 'edit' ? '取消這次修改' : '取消這次生成'}</button>}
-          {error && <div className="notice warning" role="alert"><p>{error}</p><button className="text-button" disabled={agentActive} onClick={() => void (lastFailed.current === 'edit' ? edit() : generate())}>{lastFailed.current === 'edit' ? '重試修改' : '重試生成'}</button></div>}
-          {clarify && <div className="notice clarify" data-testid="clarify"><strong>需要確認</strong><p>{clarify}</p><span className="small-muted">補充後再按「套用修改」，目前模型未變更。</span></div>}
-          {editSummary && <div className="notice success" data-testid="edit-summary"><strong>已修改：{editSummary.changes}</strong><p>{editSummary.explanation}</p></div>}
-          {conflict && <div className="approximation" data-testid="edit-conflict"><h3>修改衝突</h3><p>你在等待期間手動調整了：{conflict.parts.map(part => part.name).join('、')}。AI 的修改是根據調整前的模型產生的。</p><button className="button primary" disabled={agentActive} onClick={() => applyEdit(conflict.result.plan, conflict.result, conflict.startedAt, conflict.objectId)}>套用 AI 修改</button><button className="text-button" disabled={agentActive} onClick={() => { setConflict(null); setMessage('已保留你的手動調整，未套用這次 AI 修改。'); }}>保留手動調整</button></div>}
-          {pending && <div className="approximation"><h3>近似方案待確認</h3><p>{pending.result.design.explanation}</p><ul>{pending.result.design.model?.assumptions.map((a, i) => <li key={i}>{a}</li>)}</ul><button className="button primary" disabled={agentActive || atLimit} onClick={() => { applyResult(pending.result, pending.startedAt); setPending(null); }}>接受近似並建立</button><button className="text-button" disabled={agentActive} onClick={() => { setPending(null); setMessage('已取消近似方案，上一個成功模型仍可操作。'); }}>取消近似</button></div>}
-          <div className="service-status"><span className={`status-dot ${service?.configured ? 'connected' : 'unavailable'}`} /><div><strong>{service ? providerLabel(service.provider) : '本機服務未連線'}</strong><span>{service?.configured ? service.model : service?.reason || '尚未設定，請依 README 準備登入或金鑰。'}</span></div><button className="text-button" onClick={() => void refreshService()}>重新檢查</button></div><select className="demo-picker" aria-label={DEMO_TEXT[lang].picker.label} value={demoKind} disabled={agentActive} onChange={event => setDemoKind(event.target.value as 'concept' | 'bracelet')}><option value="concept">{DEMO_TEXT[lang].picker.concept}</option><option value="bracelet">{DEMO_TEXT[lang].picker.bracelet}</option></select><button className="text-button demo-link" onClick={loadDemo} disabled={agentActive || atLimit}>載入示範模型 <span>非 AI 生成</span></button>
-        </section>
-        {active && <ObjectPanel objects={workspace.objects} activeObjectId={workspace.activeObjectId} disabled={agentActive} error={objectError}
-          onActivate={activateObject} onRename={renameObjectTo} onTransform={moveObject} onRemove={deleteObject} onMaterial={setObjectMaterial} />}
-        {active && <JointPanel rows={jointRowList} showJoints={showJoints} mouseJoin={mouseJoin} mouseNotice={mouseNotice} error={jointError} disabled={agentActive}
-          openJointId={cardJointId} onToggleShow={() => setShowJoints(on => !on)} onOpen={id => { setOpenJointId(id); setCardError(''); }}
-          onStart={startMouseJoin} onConfirmJoin={confirmMouseJoin} onNextPair={() => stepMouseJoin({ type: 'next-pair' })} onCancelJoin={() => stepMouseJoin({ type: 'cancel' })}>
-          {cardModel && cardJointId && <JointCard model={cardModel} disabled={agentActive || mouseJoin.step !== 'off'} askDisabled={agentActive || Boolean(busy)} error={cardError} preview={previewState}
-            onNeeds={change => changeJoint(cardJointId, (ws, joint) => onNeeds(ws, joint, change, printer), JOINT_NOTICES.method)}
-            onMethod={kind => changeJoint(cardJointId, (ws, joint) => onMethod(joint, kind, recommendJoint(ws, cardJointId, printer)), JOINT_NOTICES.method)}
-            onParam={param => changeJoint(cardJointId, (_ws, joint) => onParam(joint, param), JOINT_NOTICES.method)}
-            onConfirm={() => changeJoint(cardJointId, () => onConfirm(), JOINT_NOTICES.confirmed)}
-            onUseRecommendation={() => changeJoint(cardJointId, ws => onRecommendation(recommendJoint(ws, cardJointId, printer)[0]!), JOINT_NOTICES.method)}
-            onRealign={() => commitJointChange(ws => realignJoint(ws, cardJointId), JOINT_NOTICES.realigned, setCardError)}
-            onPreview={target => void togglePrintPreview(target)}
-            onAskAgent={() => { stepMouseJoin({ type: 'cancel' }); void agent.run(cardModel.actions.askAgent); }}
-            onRemove={() => removeJointById(cardJointId)}
-            onClose={() => { setOpenJointId(null); setCardError(''); }} />}
-        </JointPanel>}
-        {active && <PrinterPanel profile={printer} onChange={changePrinter} />}
-        {active && <section className="panel parts-panel" aria-label="零件選取與調整">
-          <div className="panel-heading"><span className="eyebrow">SELECT & ADJUST</span><span className="tag">{active.model.parts.length} 件</span></div>
-          <h2>零件</h2>
-          <ul className="part-picker" aria-label="零件清單">{active.model.parts.map(part => <li key={part.id}><button type="button" aria-pressed={selected.includes(part.id)} disabled={agentActive} className={selected.includes(part.id) ? 'selected' : ''} onClick={event => pick(active.id, part.id, event.shiftKey)}>
-            <span className="color-chip" style={{ background: part.color }} /><span>{part.name}<small>{part.id}{part.parentId ? ` · 屬於 ${active.model.parts.find(p => p.id === part.parentId)?.name ?? part.parentId}` : ''}</small></span></button></li>)}</ul>
-          {!selectedParts.length && <p className="small-muted">點選畫面中的零件或上方清單即可選取；Shift 可多選，Esc 取消選取。</p>}
-          {adjustError && <p className="notice warning" role="alert">{adjustError}</p>}
-          {single && <div className="part-editor" data-testid="part-editor">
-            <div className="editor-row"><label className="text-field"><span>名稱</span><input key={`name-${single.id}-${single.name}`} defaultValue={single.name} aria-label="零件名稱" maxLength={500} disabled={agentActive}
-              onBlur={event => { const value = event.target.value.trim(); if (value && value !== single.name) updatePart(single.id, { name: value }); else event.target.value = single.name; }}
-              onKeyDown={event => { if (event.key === 'Enter') (event.target as HTMLInputElement).blur(); }} /></label>
-              <label className="color-field"><span>顏色</span><input type="color" aria-label="零件顏色" disabled={agentActive} value={single.color.toLowerCase()} onChange={event => updatePart(single.id, { color: event.target.value })} /></label></div>
-            <p className="small-muted">{single.primitive} · {single.role === 'interior' ? '內部概念件' : '外部件'} · 位置與角度相對於{single.parentId ? '父零件' : '模型原點'}</p>
-            {vector('尺寸', single.dimensions, 'dimensions')}
-            {vector('位置', single.position, 'position')}
-            {vector('角度', single.rotation, 'rotation')}
-            <div className="button-group editor-actions"><button type="button" disabled={explode > 0 || agentActive} className={`button ${transformMode === 'translate' ? 'active' : ''}`} aria-pressed={transformMode === 'translate'} onClick={() => setTransformMode(mode => mode === 'translate' ? null : 'translate')}>拖曳移動</button><button type="button" disabled={explode > 0 || agentActive} className={`button ${transformMode === 'rotate' ? 'active' : ''}`} aria-pressed={transformMode === 'rotate'} onClick={() => setTransformMode(mode => mode === 'rotate' ? null : 'rotate')}>拖曳旋轉</button></div>
-            {explode > 0 && <p className="small-muted">爆炸圖開啟中，拖曳把手已停用；收回後即可拖曳。數值欄仍可修改。</p>}
-          </div>}
-          {selectedParts.length > 0 && <div className="button-group editor-actions"><button type="button" className="button danger" disabled={agentActive} onClick={removeSelected}>刪除{selectedParts.length > 1 ? ` ${selectedParts.length} 個` : ''}零件</button><button type="button" className="text-button" disabled={agentActive} onClick={() => { selectInActive([]); setTransformMode(null); }}>取消選取</button></div>}
-        </section>}
-        <section className="panel details-panel"><div className="panel-heading"><span className="eyebrow">MODEL DETAILS</span><span className="tag">概念階段</span></div><h2>模型與假設</h2>{active ? <><p className="model-summary">{active.model.summary}</p><dl className="model-meta"><div><dt>來源</dt><dd>{sourceLabel}</dd></div><div><dt>生成模型</dt><dd>{active.providerModel}</dd></div><div><dt>資料版本 / 單位</dt><dd>{active.model.schemaVersion} / m（公尺）</dd></div>{timing !== null && <div><dt>送出至繪製提交</dt><dd>{(timing / 1000).toFixed(2)} 秒</dd></div>}</dl>{timing !== null && <p className="small-muted">本機觀測時間，含生成與繪製提交；尚非辨識品質或 GPU 完成量測。</p>}<h3>暫定假設</h3><ul className="assumptions">{active.model.assumptions.length ? active.model.assumptions.map((a, i) => <li key={i}>{a}</li>) : <li>未另列假設；概念尺寸仍需核對。</li>}</ul><details><summary>已建立零件（{active.model.parts.length}）</summary><ul className="parts-list">{active.model.parts.map(part => <li key={part.id}><span className="color-chip" style={{ background: part.color }} /><span>{part.name}<small>{part.id} · {part.role === 'interior' ? '內部概念件' : '外部件'}<br />{[part.dimensions.x, part.dimensions.y, part.dimensions.z].map(v => Number((v * 1000).toFixed(2))).join(' × ')} mm</small></span></li>)}</ul></details></> : <p className="empty-details">生成後會在這裡列出來源、實際零件與尺寸假設。<br />細節不足時，模型會清楚標示暫定配置。</p>}</section>
+      {tryOnActive && <CardGuide bodyFit={bodyFit} />}
+      {tryOnActive && <AdjustBadge ref={adjustBadge} />}
+      {showStart && <StartMessage lang={lang} kind={demoKind} onKind={setDemoKind} onLoad={loadDemo} disabled={demoDisabled} />}
+      <div className="orientation" aria-hidden="true"><span>Y</span><i />X <b>Z</b></div>
+    </div>
+    {moments.tone === 'arrival' && <ArrivalGlow animationKey={moments.arrivalKey} />}
+    <Hud lang={lang}
+      caption={active ? <ObjectCaption lang={lang} sourceLabel={sourceLabel} name={active.model.name} partCount={active.model.parts.length} selectedParts={selectedParts} objectCount={workspace.objects.length}
+        tone={moments.tone === 'arrival' ? <ArrivalTag lang={lang} /> : null} /> : null}
+      toggles={toggles} onToggle={togglePanel} languageSlot={<LanguageSwitch disabled={false} disabledReason="" />}
+      camera={camera} onCamera={() => camera === 'off' ? void startCamera() : stopCamera()}
+      tryOn={{ label: FIT_UI[lang].panel.toggle, pressed: tryingOn, disabled: (camera === 'starting' && !tryingOn) || agentActive, onToggle: toggleTryOn }}
+      handsOn={handsOn} onHands={() => setHandsOn(on => !on)} cameraHidden={cameraHidden} onHideVideo={() => setCameraHidden(hidden => !hidden)}
+      contrast={contrast} onContrast={setContrast}
+      canUndo={store.canUndo} canRedo={store.canRedo} onUndo={undo} onRedo={redo} agentActive={agentActive}
+      hasActive={Boolean(active)} onZoomOut={() => sceneRef.current?.zoomOut()} onZoomIn={() => sceneRef.current?.zoomIn()} onResetView={() => sceneRef.current?.reset()}
+      explode={explode} onExplodeToggle={() => setExplodeAmount(explode > 0 ? 0 : 1)} onExplodeAmount={setExplodeAmount}
+      exportOpen={exportRequest !== null} exportDisabled={workspace.objects.length === 0} onExport={() => setExportRequest({ scope: 'workspace', objectId: null })}
+      demo={{ show: !showStart, kind: demoKind, onKind: setDemoKind, onLoad: loadDemo, disabled: demoDisabled }} />
+    <div className="docks">
+      <aside className="dock dock-left" data-panel="agent" data-expanded={panels.agentExpanded}>
+        <AgentPanel agent={agent} disabled={Boolean(busy)} expanded={panels.agentExpanded} onToggle={() => dispatchPanels({ type: 'agent', expanded: !panels.agentExpanded })} />
       </aside>
-    </main>
-    <footer className="app-footer"><span>FORGEHAND</span><span>概念視覺化 · 非工程量測或製造驗證</span></footer>
+      <aside className="dock dock-right" aria-label={DOCK_TEXT[lang].rightLabel}>
+        {DOCK_ORDER.map(id => panelContent[id] || null)}
+      </aside>
+    </div>
+    <StatusBar lang={lang} message={message} busy={busy} elapsed={elapsed} onCancelRequest={() => { invalidateRequest(); setMessage('已取消等待，目前模型仍可操作。'); }}
+      hand={handLine} tryOn={tryOnLine} cameraError={cameraError} renderError={renderError} tone={tone} cameraErrorTone={cameraError ? <CameraErrorLine lang={lang} /> : null} />
+    {active && <PartList lang={lang} parts={active.model.parts} selectedIds={selected} agentActive={agentActive} onPick={(partId, additive) => pick(active.id, partId, additive)} />}
+    {handControlOn && handDebug && panels.open.has('hand-debug') && <DockPanel floating ownHeading={false} {...dockProps('hand-debug')}>
+      <HandDebugPanel source={tracking.source} debug={handControl.debug} minFps={minFps} lossMs={lossMs} />
+    </DockPanel>}
+    {handControlOn && <HandOverlay ref={overlayRef} />}
   </div>;
 }

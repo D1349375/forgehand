@@ -8,6 +8,7 @@ import { validateModel, type ModelSpec } from '../../shared/model';
 import { DEFAULT_PRINTER_PROFILE } from '../../shared/printer';
 import { addObject, emptyWorkspace, setTransform } from '../../shared/workspace';
 import { fixtureObject } from '../fixtures/joint-workspace';
+import { openPanel } from './workbench-helpers';
 // Assembly joints in the workbench, end to end: the mouse join, the joint card, undo and redo, assemblies,
 // the 材料 select, the printer profile and the print preview. `/api/*` is never called for a model; the Three.js scene,
 // raycasting and projection are real.
@@ -39,8 +40,7 @@ async function loadTwoDemos(page: Page): Promise<{ a: string; b: string }> {
 }
 
 /**
- * Client coordinates of a part's centre at the current scroll position. The page is never scrolled back: while a mouse
- * join runs the canvas is pinned in view (see `.mouse-join-status` in styles.css), and outside a join `offset` is used.
+ * Client coordinates of a part's centre. The canvas fills the window and the page never scrolls, so these are stable between calls.
  */
 function project(page: Page, partId: string, objectId: string) {
   return page.evaluate(([part, object]) => window.__forgehandScene?.projectPart(part!, object), [partId, objectId]);
@@ -213,23 +213,23 @@ test('取消接合與 Esc 讓一切回到原位，換一組面在只有一組時
   await button(page, '取消接合').click();
 });
 
-test('新增接合不會讓頁面跳動，接合期間畫布固定在視窗內，可直接點選零件', async ({ page }) => {
+test('新增接合不會讓頁面跳動，畫布一直在視窗內，可直接點選零件', async ({ page }) => {
   const ids = await loadTwoDemos(page);
   const start = button(page, '新增接合');
-  // The 接合 panel is far below the canvas: reach the button the way a user does and check that the canvas is out of view there.
-  await start.scrollIntoViewIfNeeded();
   const viewportHeight = await page.evaluate(() => window.innerHeight);
-  const away = (await canvas(page).boundingBox())!;
-  expect(away.y + away.height).toBeLessThan(0);
+  // The canvas fills the window and the page never scrolls, so the canvas is in view before and after the press.
+  const before = (await canvas(page).boundingBox())!;
+  expect(before.y).toBeGreaterThanOrEqual(0);
+  expect(before.y + before.height).toBeLessThanOrEqual(viewportHeight);
   const scrollBefore = await page.evaluate(() => window.scrollY);
+  expect(scrollBefore).toBe(0);
   // A real mouse click: no Playwright scroll, so any change of the scroll position comes from the page itself.
   const box = (await start.boundingBox())!;
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await expect(status(page)).toContainText('點選第一個要接合的零件。');
   expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
   const pinned = (await canvas(page).boundingBox())!;
-  expect(pinned.y).toBeGreaterThanOrEqual(0);
-  expect(pinned.y + pinned.height).toBeLessThanOrEqual(viewportHeight);
+  expect(pinned).toEqual(before);
   // The first click on a part works without scrolling anywhere.
   await clickPart(page, 'battery', ids.a);
   await expect(status(page)).toContainText('點選另一個物件上要接合的零件。');
@@ -320,8 +320,7 @@ test('材料：預設未指定，選 PLA 為一步復原', async ({ page }) => {
 
 test('列印設定：數值存在瀏覽器，重新載入後仍在，恢復預設值', async ({ page }) => {
   await loadTwoDemos(page);
-  const panel = page.getByTestId('printer-panel');
-  await panel.getByText('列印設定', { exact: false }).first().click();
+  await openPanel(page, '列印設定');
   const hole = field(page, '孔徑補償');
   await expect(hole).toHaveValue('0.2');
   await hole.fill('0.35');
@@ -330,13 +329,13 @@ test('列印設定：數值存在瀏覽器，重新載入後仍在，恢復預�
   await page.reload();
   await page.getByRole('button', { name: '載入示範模型', exact: true }).first().click();
   await expect(canvas(page)).toHaveAttribute('data-object-count', '1');
-  await page.getByTestId('printer-panel').getByText('列印設定', { exact: false }).first().click();
+  await openPanel(page, '列印設定');
   await expect(field(page, '孔徑補償')).toHaveValue('0.35');
   await button(page, '恢復預設值').click();
   await expect(field(page, '孔徑補償')).toHaveValue('0.2');
   await page.reload();
   await page.getByRole('button', { name: '載入示範模型', exact: true }).first().click();
-  await page.getByTestId('printer-panel').getByText('列印設定', { exact: false }).first().click();
+  await openPanel(page, '列印設定');
   await expect(field(page, '孔徑補償')).toHaveValue('0.2');
 });
 

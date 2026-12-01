@@ -1,4 +1,6 @@
 import { DEFAULT_PRINTER_PROFILE, type PrinterProfile } from '../../shared/printer';
+import { useLang } from '../i18n/LanguageProvider';
+import { PRINTER_TEXT } from '../i18n/workbench-text';
 import { NumberField } from '../ui/NumberField';
 
 interface Props {
@@ -22,13 +24,14 @@ const sameProfile = (a: PrinterProfile, b: PrinterProfile) => FIELDS.every(field
  * hole, marker and check, and is stored in the browser by the caller. Not an undo step.
  */
 export function PrinterPanel({ profile, onChange }: Props) {
-  return <details className="panel printer-panel" aria-label="列印設定" data-testid="printer-panel">
-    <summary>列印設定<span className="tag">公差 mm</span></summary>
+  const { lang } = useLang();
+  return <div className="panel printer-panel" aria-label="列印設定" data-testid="printer-panel">
+    <span className="tag printer-tag">{PRINTER_TEXT[lang].tag}</span>
     <div className="printer-fields">
       {FIELDS.map(field => <NumberField key={field.key} label={field.label} value={profile[field.key]} min={field.min} max={field.max} digits={2}
         onCommit={value => onChange({ ...profile, [field.key]: value })} />)}
     </div>
     <p className="small-muted">公差會因印表機與線材而不同。請先列印公差測試件，再依結果調整這些數值。</p>
     <button type="button" className="button" disabled={sameProfile(profile, DEFAULT_PRINTER_PROFILE)} onClick={() => onChange({ ...DEFAULT_PRINTER_PROFILE })}>恢復預設值</button>
-  </details>;
+  </div>;
 }

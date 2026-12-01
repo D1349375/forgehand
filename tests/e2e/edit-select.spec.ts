@@ -2,6 +2,7 @@ import { expect, test, type Page, type Route } from '@playwright/test';
 import { demoModel } from '../../shared/demo';
 import type { EditPlan } from '../../shared/edit';
 import type { Part } from '../../shared/model';
+import { freeEmptyPoint } from './workbench-helpers';
 
 // Phase two: selection, direct adjustment, AI edits (model service simulated
 // by route fixtures; Three.js rendering and raycasting are real).
@@ -47,10 +48,9 @@ test('點擊畫面選取零件，與清單同步；Shift 加選，點空白取�
   await page.getByRole('button', { name: /展示支架/ }).click({ modifiers: ['Shift'] });
   await expect(canvas(page)).toHaveAttribute('data-selected-ids', 'battery,support');
   await expect(page.getByTestId('part-editor')).toHaveCount(0);
-  // Clicking the part list may have scrolled the page; measure the canvas where it is now.
-  await canvas(page).scrollIntoViewIfNeeded();
-  const box = (await canvas(page).boundingBox())!;
-  await page.mouse.click(box.x + box.width * 0.93, box.y + box.height * 0.5);
+  // The right dock now covers the canvas edge: click a free point of the canvas where nothing is hit.
+  const empty = await freeEmptyPoint(page);
+  await page.mouse.click(empty.x, empty.y);
   await expect(canvas(page)).toHaveAttribute('data-selected-ids', '');
 });
 

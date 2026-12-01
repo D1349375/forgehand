@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { demoModel } from '../../shared/demo';
 import { installFakeHands } from './fake-hands';
+import { openPanel } from './workbench-helpers';
 import type { ModelSpec } from '../../shared/model';
 
 const generationButton = (page: Page) => page.getByRole('button', { name: '生成 3D 草案', exact: true });
@@ -44,6 +45,7 @@ test('示範資料明確標示，真實 WebGL 畫布可旋轉、縮放、重設'
   await page.goto('/');
   await page.getByRole('button', { name: '載入示範模型', exact: true }).click();
   await expect(modelName(page)).toHaveText(demoModel.name);
+  await openPanel(page, '詳細資料');
   await expect(page.getByText('這是預先建立的示範資料，並非 AI 生成。', { exact: true })).toBeVisible();
   const canvas = page.getByTestId('scene-canvas');
   await expect(canvas).toBeVisible();

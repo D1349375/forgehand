@@ -18,6 +18,8 @@ import {
 import { buildPartMarks, glowMarks, markId, markKey, type PartMarks } from './joint-marks';
 import { planSceneSync, type SceneSyncPlan } from './scene-sync';
 import { applyPartStyle, hologramPart } from './style';
+import { pixelRatioCap, pixelRatioFor } from './pixel-ratio';
+import { coversCanvas, rectOf, toCanvasArea, viewOffsetFor } from '../workbench/zones';
 
 export type TransformMode = 'translate' | 'rotate' | null;
 export interface Vector { x: number; y: number; z: number }
@@ -86,6 +88,12 @@ interface Props {
   joinPreview?: JoinPreview | null;
   /** The printable solid of one part, in millimetres. The viewport owns the geometry from now on and disposes it when it is replaced or cleared. */
   printPreview?: PrintPreview | null;
+  /**
+   * The part of the window the HUD, the docks and the tray leave free, in client pixels (workbench-ui requirement 8). The framing
+   * (`fit`) shifts the camera's projection so the objects sit in this area and fits their size to it. Null or absent means the whole
+   * canvas, which is how the view framed before the full-screen layout. It is read only when the view is framed.
+   */
+  framingArea?: () => { left: number; top: number; width: number; height: number } | null;
 }
 export interface JoinPreview {
   transforms: ReadonlyArray<{ objectId: string; transform: ObjectTransform }>;
@@ -132,6 +140,8 @@ interface View {
   activeId: string | null;
   /** True once the user rotates or zooms after the last automatic framing. */
   viewChanged: boolean;
+  /** The projection shift set by the last framing, as fractions of the canvas size (so a window resize keeps it), or null for none. */
+  viewOffset: { x: number; y: number } | null;
   /** Amount currently shown on the active object; eases toward the `explode` prop. */
   explodeShown: number;
   /** Joint drawings and join-preview glows by mark id, with the part node each is attached to. */
@@ -469,9 +479,26 @@ export const SceneViewport = forwardRef<SceneHandle, Props>(function SceneViewpo
     const damping = current.controls.enableDamping;
     current.controls.enableDamping = false;
     current.controls.update();
-    const verticalFov = THREE.MathUtils.degToRad(current.camera.fov);
-    const horizontalFov = 2 * Math.atan(Math.tan(verticalFov / 2) * current.camera.aspect);
-    const distance = radius / Math.sin(Math.min(verticalFov, horizontalFov) / 2) * 1.18;
+    // The free area (workbench-ui R8): the projection is shifted so the target lands in its centre, and the distance fits its size.
+    const canvasBox = current.renderer.domElement.getBoundingClientRect();
+    const size = { width: Math.max(canvasBox.width, 1), height: Math.max(canvasBox.height, 1) };
+    const area = callbacks.current.framingArea?.() ?? null;
+    const free = area ? toCanvasArea(rectOf(area), canvasBox) : null;
+    let freeShare = { width: 1, height: 1 };
+    if (free && !coversCanvas(size, free)) {
+      const offset = viewOffsetFor(size, free);
+      current.camera.setViewOffset(size.width, size.height, offset.x, offset.y, size.width, size.height);
+      current.viewOffset = { x: offset.x / size.width, y: offset.y / size.height };
+      freeShare = { width: (free.right - free.left) / size.width, height: (free.bottom - free.top) / size.height };
+    } else {
+      current.camera.clearViewOffset();
+      current.viewOffset = null;
+    }
+    // Half-angle tangents of the free area: the canvas's, scaled by the share of the canvas the free area covers.
+    const halfTan = Math.tan(THREE.MathUtils.degToRad(current.camera.fov) / 2);
+    const tanVertical = halfTan * freeShare.height;
+    const tanHorizontal = halfTan * current.camera.aspect * freeShare.width;
+    const distance = radius / Math.sin(Math.atan(Math.min(tanVertical, tanHorizontal))) * 1.18;
     current.camera.near = Math.max(radius / 1000, 0.00001);
     current.camera.far = radius * 200;
     current.camera.position.copy(center).add(new THREE.Vector3(1.35, 0.85, 1.7).normalize().multiplyScalar(distance));
@@ -748,7 +775,8 @@ export const SceneViewport = forwardRef<SceneHandle, Props>(function SceneViewpo
       return;
     }
     renderer.setClearColor(0x000000, 0);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    // The canvas fills the window, so its pixel ratio is capped (decision 14); `?pixel-ratio=<0.5..2>` overrides the cap.
+    renderer.setPixelRatio(pixelRatioFor(window.devicePixelRatio, pixelRatioCap(window.location.search)));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.domElement.setAttribute('aria-label', '3D 概念模型，可拖曳旋轉、滾輪縮放，點擊零件即可選取');
     renderer.domElement.setAttribute('role', 'img');
@@ -809,7 +837,7 @@ export const SceneViewport = forwardRef<SceneHandle, Props>(function SceneViewpo
       callbacks.current.onTransform?.(objectId, object.userData.partId, position, rotation, gizmo.mode === 'rotate' ? 'rotate' : 'translate');
     });
     const current: View = { scene, camera, controls, gizmo, renderer, objects: objectsGroup, entries: new Map(), surfaces: [], raycaster: new THREE.Raycaster(),
-      mouseBusy: false, grab: null, holds: new Set(), activeId: null, viewChanged: false, explodeShown: 0,
+      mouseBusy: false, grab: null, holds: new Set(), activeId: null, viewChanged: false, viewOffset: null, explodeShown: 0,
       markNodes: new Map(), previewed: new Set(), cue: null, handJoin: null, printed: null, worn: new Set(), reset: () => fit(), invalidate };
     renderer.domElement.dataset.explode = '0.000';
     view.current = current;
@@ -817,7 +845,12 @@ export const SceneViewport = forwardRef<SceneHandle, Props>(function SceneViewpo
       const { width, height } = host.getBoundingClientRect();
       renderer.setSize(Math.max(width, 1), Math.max(height, 1), false);
       camera.aspect = Math.max(width, 1) / Math.max(height, 1);
-      camera.updateProjectionMatrix();
+      // A view the user rotated keeps its projection shift, scaled to the new size; `fit()` below sets it afresh otherwise.
+      if (current.viewOffset) {
+        const w = Math.max(width, 1);
+        const h = Math.max(height, 1);
+        camera.setViewOffset(w, h, current.viewOffset.x * w, current.viewOffset.y * h, w, h);
+      } else camera.updateProjectionMatrix();
       // Re-frame only while the automatic framing is still in effect; a view
       // the user rotated or zoomed is kept (「重設視角」 frames again).
       if (current.entries.size && !current.viewChanged) current.reset();

@@ -73,14 +73,14 @@ test.afterEach(() => {
 });
 
 /** Shows a right hand with a forearm of `widthMm` and returns what a correct measurement sees. `second` adds the other hand (Task 4). */
-async function showArm(page: Page, widthMm: number, extra: { luma?: number; noMask?: boolean; second?: { at: { x: number; y: number }; pinchM: number } } = {}): Promise<ShownBody> {
+async function showArm(page: Page, widthMm: number, extra: { luma?: number; noMask?: boolean; atY?: number; second?: { at: { x: number; y: number }; pinchM: number } } = {}): Promise<ShownBody> {
   const rect = await page.evaluate(() => {
     const box = (document.querySelector('video.camera-video') as HTMLVideoElement).getBoundingClientRect();
     return { left: box.left, top: box.top, width: box.width, height: box.height };
   });
-  const { second, ...rest } = extra;
+  const { second, atY = 0.4, ...rest } = extra;
   return showBody(page, {
-    hands: [{ at: { x: rect.left + rect.width / 2, y: rect.top + rect.height * 0.4 }, pinchM: PINCH_M }, ...(second ? [second] : [])], maskWidthMm: widthMm, ...rest,
+    hands: [{ at: { x: rect.left + rect.width / 2, y: rect.top + rect.height * atY }, pinchM: PINCH_M }, ...(second ? [second] : [])], maskWidthMm: widthMm, ...rest,
   });
 }
 
@@ -664,7 +664,8 @@ test('the light follows the luma of the video: 0.2 lowers it toward 0.44, and a 
 async function farSideColors(page: Page, query: string, tag: string) {
   await openCustom(page, redCaseBracelet(), query);
   const canvas = canvasOf(page);
-  const shown = await showArm(page, 14);
+  // Higher in the picture than the other cases: the full-screen window puts the status bar and the tray over the lowest 250 px, and the pixels read here must be the picture's.
+  const shown = await showArm(page, 14, { atY: 0.25 });
   await expect(page.getByTestId('fit-panel')).toHaveAttribute('data-fit-state', 'worn');
   const roll = page.getByTestId('fit-placement-input-rollDeg');
   await roll.fill('180');

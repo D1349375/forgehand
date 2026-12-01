@@ -57,18 +57,6 @@ h3 {
   font-size:13px;
   font-weight:600
 }
-.app-shell {
-  max-width:1800px;
-  margin:0 auto
-}
-.topbar {
-  height:90px;
-  border-bottom:1px solid var(--border);
-  display:flex;
-  align-items:center;
-  justify-content:space-between;
-  padding:0 40px
-}
 .brand {
   display:flex;
   align-items:center;
@@ -97,16 +85,6 @@ h3 {
   clip-path:polygon(20% 0,100% 0,100% 80%,80% 100%,0 100%,0 20%);
   background:#112a35
 }
-.phase-label {
-  font-size:12px;
-  color:#a6bac5;
-  display:flex;
-  gap:12px;
-  align-items:center
-}
-.phase-divider {
-  color:#36515c
-}
 .status-dot {
   display:inline-block;
   width:6px;
@@ -114,20 +92,6 @@ h3 {
   background:var(--cyan);
   border-radius:50%;
   flex-shrink:0
-}
-.workspace {
-  display:grid;
-  grid-template-columns:minmax(0,1fr) 365px;
-  gap:30px;
-  padding:30px 40px 20px
-}
-.section-heading {
-  display:flex;
-  justify-content:space-between;
-  gap:15px;
-  align-items:flex-end;
-  margin-bottom:24px;
-  padding-top:7px
 }
 .eyebrow {
   font-family:'Space Grotesk',sans-serif;
@@ -137,33 +101,6 @@ h3 {
   color:#78a4b4;
   margin-bottom:10px;
   font-weight:500
-}
-.camera-badge {
-  font-size:11px;
-  display:flex;
-  gap:8px;
-  align-items:center;
-  color:var(--muted);
-  border:1px solid var(--border);
-  padding:9px 10px;
-  white-space:nowrap
-}
-.camera-badge .status-dot {
-  background:#5b707d
-}
-.camera-badge.active {
-  color:var(--cyan)
-}
-.camera-badge.active .status-dot {
-  background:var(--cyan)
-}
-.viewport {
-  height:clamp(440px,58vh,760px);
-  position:relative;
-  overflow:hidden;
-  border:1px solid #2d4a58;
-  background:radial-gradient(ellipse at 50% 55%,#153340 0%,#0b1e29 45%,#08161f 80%);
-  isolation:isolate
 }
 .viewport:before {
   content:'';
@@ -190,14 +127,6 @@ h3 {
 .camera-video.mirrored {
   transform:scaleX(-1)
 }
-.hand-overlay {
-  position:absolute;
-  inset:0;
-  width:100%;
-  height:100%;
-  pointer-events:none;
-  z-index:1
-}
 .viewport-shade {
   position:absolute;
   inset:0;
@@ -207,53 +136,6 @@ h3 {
 }
 .high-contrast .viewport-shade {
   background:#020e1977
-}
-.stage-label {
-  position:absolute;
-  left:22px;
-  top:19px;
-  right:22px;
-  display:flex;
-  align-items:center;
-  gap:10px;
-  font-size:11px;
-  color:#b2d4dc;
-  pointer-events:none
-}
-.stage-label>span:last-child {
-  margin-left:auto;
-  color:#76a2b0;
-  font-family:'Space Grotesk',sans-serif;
-  font-size:9px;
-  letter-spacing:2px
-}
-.tiny-cross {
-  color:var(--cyan);
-  font-size:20px
-}
-.empty-scene {
-  position:absolute;
-  inset:0;
-  display:flex;
-  flex-direction:column;
-  align-items:center;
-  justify-content:center;
-  pointer-events:none
-}
-.empty-scene h2 {
-  font-size:22px;
-  color:#d4eaf0;
-  font-weight:400;
-  letter-spacing:2px
-}
-.empty-scene p {
-  font-size:13px;
-  color:#8faebc;
-  text-align:center;
-  margin-bottom:24px
-}
-.empty-scene button {
-  pointer-events:auto
 }
 .reticle {
   width:110px;
@@ -294,41 +176,6 @@ h3 {
   transform:rotate(45deg);
   box-shadow:0 0 20px #6bdae522
 }
-.model-caption {
-  position:absolute;
-  left:24px;
-  bottom:60px;
-  pointer-events:none
-}
-.model-caption h2 {
-  font-size:24px;
-  letter-spacing:1px;
-  color:#e3f7fa;
-  text-shadow:0 2px 10px #000;
-  margin-bottom:5px
-}
-.model-caption>span:last-child {
-  font-size:11px;
-  color:#aac7d0
-}
-.model-caption .eyebrow {
-  color:#9eeaf1;
-  font-size:9px;
-  margin-bottom:8px
-}
-.orientation {
-  position:absolute;
-  right:25px;
-  bottom:64px;
-  width:47px;
-  height:50px;
-  font-size:9px;
-  color:#609aaa;
-  pointer-events:none;
-  display:flex;
-  align-items:center;
-  justify-content:flex-end
-}
 .orientation span {
   position:absolute;
   top:0;
@@ -358,28 +205,6 @@ h3 {
   bottom:0;
   left:0;
   font-weight:400
-}
-.stage-footer {
-  position:absolute;
-  bottom:0;
-  left:0;
-  right:0;
-  padding:12px 20px;
-  border-top:1px solid #35566555;
-  display:flex;
-  justify-content:space-between;
-  color:#81a9b7;
-  font-size:10px;
-  pointer-events:none;
-  background:#07131c88
-}
-.stage-toolbar {
-  display:flex;
-  align-items:center;
-  justify-content:space-between;
-  gap:15px;
-  padding:17px 0;
-  border-bottom:1px solid var(--border)
 }
 .button-group {
   display:flex;
@@ -443,29 +268,6 @@ h3 {
 }
 .contrast-toggle input {
   accent-color:#80dce5
-}
-.stage-note {
-  display:flex;
-  gap:16px;
-  margin-top:20px;
-  max-width:700px
-}
-.note-index {
-  font-family:'Space Grotesk',sans-serif;
-  font-size:10px;
-  color:#65b3c1;
-  padding-top:3px;
-  white-space:nowrap
-}
-.stage-note p {
-  color:#718e9e;
-  font-size:11px;
-  line-height:1.9
-}
-.control-column {
-  display:flex;
-  flex-direction:column;
-  gap:20px
 }
 .panel {
   background:var(--panel);
@@ -594,18 +396,6 @@ textarea:focus {
   font-size:9px;
   white-space:nowrap
 }
-.demo-link {
-  display:flex;
-  justify-content:space-between;
-  width:100%;
-  margin-top:13px;
-  font-size:11px
-}
-.demo-link span {
-  color:#526e7e;
-  font-size:9px;
-  text-decoration:none
-}
 .panel-heading {
   display:flex;
   justify-content:space-between;
@@ -721,88 +511,24 @@ summary {
 .approximation ul {
   padding-left:16px
 }
-.app-footer {
-  border-top:1px solid #1c303c;
-  display:flex;
-  justify-content:space-between;
-  padding:17px 40px;
-  color:#486978;
-  font-size:9px;
-  letter-spacing:1px
-}
-.app-footer>span:first-child {
-  font-family:'Space Grotesk',sans-serif
-}
-.stage-column {
-  min-width:0
-}
-/* The 接合 panel sits far below the canvas in the tall control column. While a mouse join runs, pin the canvas in view
-   so that reaching 新增接合 never leaves the user without it. The one-column layout keeps the normal flow. */
-@media(min-width:801px) {
-  .workspace:has(.mouse-join-status) .viewport {
-    position:sticky;
-    top:12px;
-    z-index:5
-  }
-}
 @media(min-width:1500px) {
-  .workspace {
-    grid-template-columns:minmax(0,1fr) 390px;
-    gap:36px
-  }
   .panel {
     padding:28px
   }
-  .viewport {
-    height:65vh
-  }
 }
 @media(max-width:1100px) {
-  .workspace {
-    padding:24px;
-    gap:20px;
-    grid-template-columns:minmax(0,1fr) 320px
-  }
-  .topbar {
-    padding:0 24px
-  }
   h1 {
     font-size:24px
   }
-  .section-heading {
-    align-items:flex-start;
-    flex-direction:column;
-    gap:13px
-  }
-  .camera-badge {
-    padding:6px 9px
-  }
-  .viewport {
-    height:510px
-  }
   .panel {
     padding:20px
-  }
-  .stage-toolbar {
-    flex-wrap:wrap
   }
   .contrast-toggle {
     font-size:9px;
     margin-left:0
   }
-  .app-footer {
-    padding:17px 24px
-  }
 }
 @media(max-width:800px) {
-  .workspace {
-    grid-template-columns:1fr;
-    padding:20px 16px
-  }
-  .topbar {
-    height:76px;
-    padding:0 16px
-  }
   .brand {
     font-size:18px;
     gap:9px
@@ -815,90 +541,20 @@ summary {
     height:36px;
     font-size:22px
   }
-  .phase-label {
-    font-size:10px;
-    gap:7px
-  }
-  .phase-label .phase-divider,.phase-label {
-    letter-spacing:0
-  }
-  .section-heading {
-    flex-direction:row;
-    align-items:flex-end
-  }
-  .section-heading .eyebrow {
-    font-size:8px
-  }
   h1 {
     font-size:24px
-  }
-  .viewport {
-    height:480px
-  }
-  .control-column {
-    display:grid;
-    grid-template-columns:1fr 1fr;
-    gap:16px
   }
   .panel {
     padding:20px
   }
-  .stage-note {
-    margin-top:14px
-  }
-  .app-footer {
-    padding:16px
-  }
-  .model-caption h2 {
-    font-size:20px
-  }
 }
 @media(max-width:560px) {
-  .phase-label {
-    display:none
-  }
-  .control-column {
-    display:flex
-  }
-  .section-heading {
-    flex-direction:column;
-    align-items:flex-start;
-    margin-bottom:16px
-  }
-  .viewport {
-    height:430px
-  }
-  .stage-label {
-    left:15px;
-    right:15px;
-    font-size:10px
-  }
-  .stage-label>span:last-child {
-    font-size:8px
-  }
-  .stage-footer {
-    padding:12px;
-    font-size:8px
-  }
-  .model-caption {
-    left:16px
-  }
-  .stage-toolbar {
-    gap:12px
-  }
   .button {
     padding:9px 11px;
     font-size:11px
   }
   .contrast-toggle {
     font-size:9px
-  }
-  .app-footer {
-    font-size:8px;
-    letter-spacing:0
-  }
-  .empty-scene h2 {
-    font-size:20px
   }
 }
 @media(prefers-reduced-motion:reduce) {
@@ -1104,14 +760,6 @@ summary {
 .button:disabled,.icon-button:disabled {
   opacity:.4;
   cursor:not-allowed
-}
-.explode-toolbar {
-  display:flex;
-  align-items:center;
-  flex-wrap:wrap;
-  gap:10px 16px;
-  padding:12px 0;
-  border-bottom:1px solid var(--border)
 }
 .explode-slider {
   display:flex;
@@ -1741,4 +1389,532 @@ label.fit-field {
   padding:3px 6px;
   font-size:12px;
   margin-right:6px
+}
+
+/* ===== The full-screen workbench (spec workbench-ui, Task 3) =====
+   The camera video and the 3D canvas fill the window. The HUD, the docks, the status bar and the tray float over them.
+   Zone sizes live in the custom properties below; the free area is computed from the real boxes (src/workbench/zones.ts). */
+:root {
+  --hud-h:104px;
+  --dock-right-w:365px;
+  --dock-left-w:340px;
+  --tray-h:112px;
+  --tray-gap:24px;
+  --panel-alpha:.92;
+}
+@media(min-width:1500px) {
+  :root {
+    --dock-right-w:390px
+  }
+}
+@media(max-width:1100px) {
+  :root {
+    --dock-right-w:320px
+  }
+}
+html,body {
+  height:100%;
+  overflow:hidden
+}
+#root {
+  height:100%
+}
+.workbench {
+  --bottom:16px;
+  position:fixed;
+  inset:0;
+  overflow:hidden;
+  background:#071118
+}
+.workbench[data-tray="true"] {
+  --bottom:calc(var(--tray-h) + var(--tray-gap) + 12px)
+}
+.visually-hidden {
+  position:absolute;
+  width:1px;
+  height:1px;
+  overflow:hidden;
+  clip:rect(0 0 0 0);
+  white-space:nowrap
+}
+.viewport {
+  position:fixed;
+  inset:0;
+  z-index:0;
+  overflow:hidden;
+  background:radial-gradient(ellipse at 50% 55%,#153340 0%,#0b1e29 45%,#08161f 80%);
+  isolation:isolate
+}
+.hand-overlay {
+  position:fixed;
+  inset:0;
+  width:100%;
+  height:100%;
+  pointer-events:none;
+  z-index:40
+}
+/* HUD: the brand, the object caption and the panel toggles on the first row; the toolbar on the second. */
+.hud {
+  position:fixed;
+  top:0;
+  left:0;
+  right:0;
+  z-index:20;
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+  padding:8px 16px;
+  background:rgb(7 17 24 / var(--panel-alpha));
+  border-bottom:1px solid var(--border)
+}
+.hud-row {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:6px 14px;
+  min-width:0
+}
+.hud .brand {
+  font-size:16px;
+  gap:9px;
+  letter-spacing:1.5px
+}
+.hud .brand small {
+  font-size:7px;
+  margin-top:3px
+}
+.hud .brand-icon {
+  width:28px;
+  height:32px;
+  font-size:19px
+}
+.hud .button {
+  padding:6px 10px
+}
+.hud .icon-button {
+  width:30px;
+  height:30px
+}
+.hud .contrast-toggle {
+  margin-left:2px
+}
+.hud-toggles {
+  display:flex;
+  flex-wrap:wrap;
+  gap:6px;
+  margin-left:auto
+}
+.toggle {
+  border:1px solid #2b4652;
+  background:#0f2230;
+  color:#aecbd6;
+  padding:6px 12px;
+  font-size:12px;
+  line-height:1.5
+}
+.toggle:hover {
+  background:#17313f
+}
+.toggle.active {
+  background:#1b3d4a;
+  border-color:#4d919e;
+  color:#e0fbff;
+  box-shadow:inset 0 -2px 0 var(--cyan)
+}
+.object-caption {
+  flex:1 1 220px;
+  min-width:0;
+  max-width:46%
+}
+.object-caption .eyebrow {
+  font-size:9px;
+  margin:0 0 1px;
+  color:#9eeaf1
+}
+.object-caption h2 {
+  display:inline-block;
+  max-width:calc(100% - 4px);
+  margin:0;
+  font-size:15px;
+  letter-spacing:.5px;
+  color:#e3f7fa;
+  vertical-align:middle;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis
+}
+.object-caption-info {
+  display:block;
+  font-size:11px;
+  color:#aac7d0;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis
+}
+.camera-dot {
+  width:8px;
+  height:8px;
+  border-radius:50%;
+  background:#5b707d;
+  flex-shrink:0
+}
+.camera-dot.starting {
+  background:#ffc53d;
+  animation:pulse 1.5s infinite
+}
+.camera-dot.on {
+  background:var(--cyan)
+}
+.hud .explode-toolbar {
+  gap:8px 12px;
+  flex-wrap:wrap
+}
+.explode-slider input {
+  width:120px
+}
+.demo-entry {
+  display:inline-flex;
+  align-items:center;
+  gap:6px
+}
+.demo-entry .demo-picker {
+  margin-right:0
+}
+.demo-button span {
+  margin-left:4px;
+  font-size:9px;
+  color:#8fb3c0
+}
+/* Docks: panels float over the canvas; the page itself never scrolls. */
+.docks {
+  display:contents
+}
+.dock {
+  position:fixed;
+  z-index:20;
+  pointer-events:none
+}
+.dock>* {
+  pointer-events:auto
+}
+.dock-right {
+  top:calc(var(--hud-h) + 12px);
+  right:16px;
+  bottom:var(--bottom);
+  width:var(--dock-right-w);
+  display:flex;
+  flex-direction:column;
+  gap:12px;
+  overflow-x:hidden;
+  overflow-y:auto;
+  scrollbar-width:thin
+}
+.dock-right>* {
+  flex-shrink:0
+}
+.dock-left {
+  left:16px;
+  bottom:var(--bottom);
+  width:var(--dock-left-w)
+}
+.dock-left[data-expanded="true"] {
+  top:calc(var(--hud-h) + 12px);
+  overflow-y:auto;
+  scrollbar-width:thin
+}
+.dock .panel {
+  padding:16px 18px;
+  background:rgb(12 25 34 / var(--panel-alpha))
+}
+.dock-panel {
+  position:relative
+}
+.dock-close {
+  position:absolute;
+  top:8px;
+  right:8px;
+  z-index:2;
+  width:28px;
+  height:28px;
+  padding:0;
+  display:grid;
+  place-items:center;
+  border:1px solid #2b4652;
+  background:#0b1a23;
+  color:#adcdd8;
+  font-size:18px;
+  line-height:1
+}
+.dock-close:hover {
+  background:#17313f
+}
+.dock-panel .panel-heading {
+  padding-right:36px
+}
+.dock-panel .prompt-panel {
+  padding-top:40px
+}
+.dock-panel .mode-switch {
+  margin-top:0
+}
+.dock-title {
+  margin:0;
+  padding:14px 44px 6px 18px;
+  font-size:16px;
+  background:rgb(12 25 34 / var(--panel-alpha));
+  border:1px solid var(--border);
+  border-bottom:0
+}
+.dock-title+.panel {
+  border-top:0;
+  padding-top:6px
+}
+.dock-floating {
+  position:fixed;
+  right:16px;
+  bottom:calc(var(--bottom) + 8px);
+  z-index:21;
+  width:min(360px,calc(100vw - 32px));
+  padding:10px 44px 10px 12px;
+  background:rgb(12 25 34 / var(--panel-alpha));
+  border:1px solid var(--border)
+}
+.dock-floating .hand-debug {
+  margin:0
+}
+.agent-panel {
+  position:relative
+}
+.agent-panel.collapsed {
+  padding:12px 14px
+}
+.agent-panel.collapsed textarea {
+  min-height:48px
+}
+.agent-panel.collapsed .input-meta {
+  margin:4px 0 10px
+}
+.agent-panel.collapsed .generation-status {
+  margin-top:8px
+}
+.agent-panel.expanded h2 {
+  margin-right:32px
+}
+.agent-toggle {
+  position:absolute;
+  top:8px;
+  right:8px;
+  width:26px;
+  height:26px;
+  font-size:13px
+}
+.printer-tag {
+  display:inline-block;
+  margin-bottom:8px
+}
+/* Status bar: above the tray, between the docks. */
+.status-bar {
+  position:fixed;
+  bottom:var(--bottom);
+  left:calc(var(--dock-left-w) + 32px);
+  right:calc(var(--dock-right-w) + 32px);
+  z-index:20;
+  max-height:42vh;
+  overflow-y:auto;
+  padding:8px 12px;
+  background:rgb(7 17 24 / var(--panel-alpha));
+  border:1px solid var(--border)
+}
+.status-bar .generation-status {
+  margin-top:0;
+  flex-wrap:wrap
+}
+.status-bar .generation-status .text-button {
+  padding:0 0 0 8px
+}
+.status-bar .notice {
+  margin-top:6px;
+  padding:6px 10px;
+  line-height:1.6
+}
+.status-hint {
+  display:flex;
+  flex-wrap:wrap;
+  justify-content:space-between;
+  gap:2px 14px;
+  margin:6px 0 0;
+  font-size:10px;
+  line-height:1.6;
+  color:#81a9b7
+}
+/* The part list of Task 3, in the bottom zone (Task 4 turns it into the tray). */
+.parts-tray {
+  position:fixed;
+  left:16px;
+  right:16px;
+  bottom:var(--tray-gap);
+  height:var(--tray-h);
+  z-index:20;
+  background:rgb(7 17 24 / var(--panel-alpha));
+  border:1px solid var(--border);
+  overflow:hidden
+}
+.parts-tray .part-picker {
+  display:flex;
+  flex-direction:row;
+  align-items:stretch;
+  height:100%;
+  max-height:none;
+  margin:0;
+  border:0;
+  overflow-x:auto;
+  overflow-y:hidden
+}
+.parts-tray .part-picker li {
+  flex:0 0 180px
+}
+.parts-tray .part-picker li+li {
+  border-top:0;
+  border-left:1px solid #172a34
+}
+.parts-tray .part-picker button {
+  height:100%;
+  align-items:flex-start
+}
+/* The empty workspace's message, centred between the HUD and the bottom zone. */
+.start-message {
+  position:absolute;
+  inset:0;
+  padding:var(--hud-h) calc(var(--dock-right-w) + 32px) var(--bottom) calc(var(--dock-left-w) + 32px);
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  text-align:center;
+  pointer-events:none
+}
+.start-message h2 {
+  font-size:22px;
+  color:#d4eaf0;
+  font-weight:400;
+  letter-spacing:2px
+}
+.start-message p {
+  font-size:13px;
+  color:#8faebc;
+  margin-bottom:18px
+}
+.start-message .start-privacy {
+  max-width:420px;
+  margin:18px 0 0;
+  font-size:11px;
+  color:#718e9e
+}
+.start-message button,.start-message select {
+  pointer-events:auto
+}
+.orientation {
+  position:fixed;
+  left:calc(var(--dock-left-w) + 44px);
+  bottom:calc(var(--bottom) + 72px);
+  width:47px;
+  height:50px;
+  font-size:9px;
+  color:#609aaa;
+  pointer-events:none;
+  display:flex;
+  align-items:center;
+  justify-content:flex-end
+}
+/* The camera-guide banner of the fit session sits at the top of the free area, clear of the status bar and the tray. */
+.workbench .fit-banner {
+  top:calc(var(--hud-h) + 12px);
+  bottom:auto;
+  left:calc(var(--dock-left-w) + 32px);
+  right:calc(var(--dock-right-w) + 32px)
+}
+@media(max-width:800px) {
+  .docks {
+    position:fixed;
+    left:0;
+    right:0;
+    bottom:var(--bottom);
+    z-index:20;
+    max-height:50vh;
+    overflow-y:auto;
+    display:flex;
+    flex-direction:column;
+    gap:8px;
+    padding:0 8px;
+    pointer-events:none
+  }
+  .docks>.dock {
+    position:static;
+    width:auto;
+    overflow:visible
+  }
+  .docks>.dock-right {
+    order:1;
+    overflow:visible
+  }
+  .dock-left[data-expanded="true"] {
+    overflow:visible
+  }
+  .hud {
+    padding:6px 10px
+  }
+  .hud .brand small,.hud .contrast-toggle {
+    display:none
+  }
+  .object-caption {
+    flex-basis:100%;
+    max-width:none;
+    order:3
+  }
+  .hud-toggles {
+    margin-left:0
+  }
+  .status-bar {
+    top:var(--hud-h);
+    bottom:auto;
+    left:0;
+    right:0;
+    max-height:72px;
+    border-left:0;
+    border-right:0
+  }
+  .parts-tray {
+    left:8px;
+    right:8px
+  }
+  .start-message {
+    justify-content:flex-start;
+    padding:calc(var(--hud-h) + 56px) 16px 0
+  }
+  .start-message .reticle,.start-message .start-privacy,.start-message .start-description {
+    display:none
+  }
+  .start-message h2 {
+    font-size:18px;
+    margin-bottom:6px
+  }
+  .start-message p {
+    margin-bottom:8px;
+    font-size:12px;
+    line-height:1.5
+  }
+  .status-hint {
+    display:none
+  }
+  .orientation {
+    display:none
+  }
+  .dock-floating {
+    right:8px
+  }
+  .workbench .fit-banner {
+    left:12px;
+    right:12px;
+    top:calc(var(--hud-h) + 84px)
+  }
 }

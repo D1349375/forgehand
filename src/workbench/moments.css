@@ -1,0 +1,227 @@
+/*
+ * The little moments of mischief and chill (workbench-ui decision 11). One block per moment, matching `moments.tsx`:
+ * delete a block together with its component to remove that moment. Only our own shapes. Nothing here flashes
+ * (the fastest cycle is 1.6 s and only fades), nothing moves over the scene during an action, and every animation is
+ * off under prefers-reduced-motion at the bottom of this file.
+ */
+
+/* The chill: a faint cold vignette at the window edges that slowly breathes. Edges only, so it never touches the scene's middle. */
+.viewport:after {
+  content:'';
+  position:absolute;
+  inset:0;
+  pointer-events:none;
+  background:radial-gradient(ellipse at 50% 50%,transparent 62%,#02111c44 100%);
+  animation:chill-breath 11s ease-in-out infinite;
+  z-index:0
+}
+@keyframes chill-breath {
+  50% {
+    opacity:.7
+  }
+}
+
+.tone-line {
+  display:flex;
+  align-items:center;
+  gap:10px;
+  margin:0;
+  padding:6px 0 0;
+  font-size:12px;
+  line-height:1.6;
+  color:#a6dce7
+}
+.tone-line svg {
+  flex-shrink:0;
+  overflow:visible
+}
+
+/* 1. start: an eye in the reticle */
+.moment-pupil {
+  position:absolute;
+  left:50%;
+  top:50%;
+  width:14px;
+  height:14px;
+  margin:-7px 0 0 -7px;
+  border-radius:50%;
+  background:var(--cyan);
+  box-shadow:0 0 18px #6bdae566;
+  animation:pupil-drift 9s ease-in-out infinite,pupil-blink 7s ease-in-out infinite
+}
+@keyframes pupil-drift {
+  0%,100% {
+    transform:translate(0,0)
+  }
+  30% {
+    transform:translate(9px,-4px)
+  }
+  65% {
+    transform:translate(-8px,5px)
+  }
+}
+@keyframes pupil-blink {
+  0%,92%,100% {
+    height:14px
+  }
+  96% {
+    height:2px
+  }
+}
+.moment-start-line {
+  margin:0 0 18px;
+  max-width:330px;
+  text-align:center;
+  font-size:13px;
+  line-height:1.8;
+  color:#a6dce7
+}
+
+/* 2. working: three flames that rise and fade in turn */
+.moment-flames .flame {
+  fill:#8adfe6;
+  opacity:.25;
+  animation:flame-flicker 1.6s ease-in-out infinite
+}
+.moment-flames .flame-1 {
+  animation-delay:.25s
+}
+.moment-flames .flame-2 {
+  animation-delay:.5s
+}
+@keyframes flame-flicker {
+  50% {
+    opacity:.9
+  }
+}
+
+/* 3. arrival: a glow at the window edge that rises and fades once, and a tag beside the name */
+.moment-arrival-glow {
+  position:fixed;
+  inset:0;
+  pointer-events:none;
+  z-index:1;
+  box-shadow:inset 0 0 140px 6px #71dce833;
+  opacity:0;
+  animation:arrival-glow 2.4s ease-out 1
+}
+@keyframes arrival-glow {
+  0% {
+    opacity:0
+  }
+  35% {
+    opacity:1
+  }
+  100% {
+    opacity:0
+  }
+}
+.moment-arrival-tag {
+  display:inline-block;
+  margin-left:8px;
+  padding:1px 8px;
+  border:1px solid #4d919e;
+  color:#9eeaf1;
+  font-size:10px;
+  letter-spacing:1px;
+  vertical-align:middle;
+  animation:tag-in .8s ease-out 1
+}
+@keyframes tag-in {
+  from {
+    opacity:0;
+    transform:translateY(3px)
+  }
+}
+.moment-ring circle {
+  fill:none;
+  stroke:var(--cyan);
+  stroke-width:1.5;
+  transform-origin:7px 7px;
+  animation:ring-out 1.8s ease-out 1
+}
+@keyframes ring-out {
+  from {
+    transform:scale(.4);
+    opacity:1
+  }
+  to {
+    transform:scale(1);
+    opacity:.6
+  }
+}
+
+/* 4. snap: two rings slide together and hold */
+.moment-clasp .ring {
+  fill:none;
+  stroke:#c77dff;
+  stroke-width:1.6
+}
+.moment-clasp .ring-a {
+  animation:clasp-a .6s ease-out 1 both
+}
+.moment-clasp .ring-b {
+  animation:clasp-b .6s ease-out 1 both
+}
+@keyframes clasp-a {
+  from {
+    transform:translateX(-6px)
+  }
+}
+@keyframes clasp-b {
+  from {
+    transform:translateX(6px)
+  }
+}
+
+/* 5. camera: an eye that opens, and two dots for the hands */
+.moment-eye .lid {
+  fill:none;
+  stroke:var(--cyan);
+  stroke-width:1.5
+}
+.moment-eye .iris {
+  fill:var(--cyan)
+}
+.moment-eye.eye-starting {
+  transform-origin:13px 7px;
+  animation:eye-open 1.2s ease-out 1 both
+}
+@keyframes eye-open {
+  from {
+    transform:scaleY(.1)
+  }
+}
+.moment-hands .dot {
+  fill:var(--cyan);
+  animation:dot-in .7s ease-out 1 both
+}
+.moment-hands .dot-b {
+  animation-delay:.2s
+}
+@keyframes dot-in {
+  from {
+    opacity:0;
+    transform:translateY(4px)
+  }
+}
+
+/* 6. error: one line under the camera error */
+.moment-camera-error {
+  display:block;
+  margin-top:6px;
+  color:#a6dce7
+}
+
+@media(prefers-reduced-motion:reduce) {
+  .viewport:after,.moment-pupil,.moment-flames .flame,.moment-arrival-tag,.moment-ring circle,.moment-clasp .ring,.moment-eye,.moment-hands .dot {
+    animation:none!important
+  }
+  .moment-flames .flame {
+    opacity:.7
+  }
+  /* The glow only exists as an animation: without motion it is not shown at all. */
+  .moment-arrival-glow {
+    display:none
+  }
+}

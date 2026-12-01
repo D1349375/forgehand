@@ -21,7 +21,7 @@ Rules for every item, whichever way it is started:
   - Full instructions: the "Task 1" section below.
 - [x] 2. Agent: `pull_out_part`, joins inside one object, instructions
   - Full instructions: the "Task 2" section below.
-- [ ] 3. The full-screen workbench: HUD, docks, status bar and panel model
+- [x] 3. The full-screen workbench: HUD, docks, status bar and panel model
   - Full instructions: the "Task 3" section below.
 - [ ] 4. The parts tray with the mouse and keyboard
   - Full instructions: the "Task 4" section below.
@@ -133,7 +133,7 @@ The agent can pull a part out, and `create_joint` on two parts of one object fir
 
 ## Task 3 — The full-screen workbench: HUD, docks, status bar and panel model
 
-`[ ]`
+`[x]`
 
 The camera video and the scene fill the window; the HUD and the status bar stay visible; every panel lives in a dock and opens when needed; the scene is framed in the free area; exactly one 載入示範模型 is on screen. Today's part list moves unchanged into the bottom zone (Task 4 turns it into the tray). Every existing e2e test passes.
 
