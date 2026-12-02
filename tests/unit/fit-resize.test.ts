@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { DEFAULT_PLACEMENT, type FitSummary, type Placement } from '../../shared/body';
 import { applyEditPlan, EditPlanSchema, validateEditPlan } from '../../shared/edit';
 import { offsetForPerimeter } from '../../shared/ellipse';
-import { evaluateFit } from '../../shared/fit';
+import { armProfileOf, evaluateFit } from '../../shared/fit';
 import { FitResizeError, resizeRing } from '../../shared/fit-resize';
 import { FIT_TEXT } from '../../shared/fit-text';
 import type { ModelSpec, Part } from '../../shared/model';
@@ -284,18 +284,58 @@ describe('invariants of the resize (design 6.8)', () => {
   });
 });
 
-describe('what a taper does to the resize (a known limit of design 6.6)', () => {
-  it('can leave the band edge toward the elbow pressing, because the ring is sized for the arm at the band position only', () => {
-    // A tube 40 mm wide on an arm that widens by 0.12 mm per mm: at the edge slice the arm is 2 x 0.12 x 19.5 / 2 = 2.3 mm wider
-    // across than at the middle, and the 6 mm clearance only gives 0.95 mm of radial gap. The spare is still the clearance.
-    const model = fixtureModel('Wide', [tubeRingPart({ inner1Mm: 30, inner2Mm: 30, wallMm: 5, heightMm: 40 })]);
-    const result = resizeRing({ model, ringPartId: 'band', widthMm: 58, thicknessMm: 40, clearanceMm: 6, rollDeg: 0 });
-    const tapered = evaluateFit({
-      parts: result.model, choice: { kind: 'part', partId: 'band' }, wrist: wristMeasurement(58, 40, { taper: 0.12 }), placement: DEFAULT_PLACEMENT, closure: 'closed', clearanceMm: 6, sign: 1,
-    }).analysis.summary;
-    expect(Math.abs(tapered.spareMm! - 6)).toBeLessThan(0.3);
-    expect(tapered.state).toBe('presses');
-    const straight = fitOf(result.model, 58, 40, 6);
-    expect(straight.state).toBe('fits');
+describe('what a taper does to the resize (decision 9)', () => {
+  // A tube 40 mm wide on an arm that widens by 0.12 mm per mm: at the edge slice the arm is about 2.3 mm wider
+  // across than at the middle. Sized for the band position only, the edge toward the elbow presses.
+  const model = () => fixtureModel('Wide', [tubeRingPart({ inner1Mm: 30, inner2Mm: 30, wallMm: 5, heightMm: 40 })]);
+  const wrist = () => wristMeasurement(58, 40, { taper: 0.12 });
+  const tapered = (ring: ModelSpec) => evaluateFit({
+    parts: ring, choice: { kind: 'part', partId: 'band' }, wrist: wrist(), placement: DEFAULT_PLACEMENT, closure: 'closed', clearanceMm: 6, sign: 1,
+  }).analysis.summary;
+
+  it('still presses when the ring is sized for the band position only (no arm given, the old behaviour)', () => {
+    const result = resizeRing({ model: model(), ringPartId: 'band', widthMm: 58, thicknessMm: 40, clearanceMm: 6, rollDeg: 0 });
+    expect(tapered(result.model).state).toBe('presses');
+    expect(fitOf(result.model, 58, 40, 6).state).toBe('fits');
+  });
+
+  it('fits when the ring is sized for the widest slice of the arm, and the spare stays at the clearance or more', () => {
+    const result = resizeRing({
+      model: model(), ringPartId: 'band', widthMm: 58, thicknessMm: 40, clearanceMm: 6, rollDeg: 0, arm: armProfileOf(wrist()), placement: DEFAULT_PLACEMENT,
+    });
+    const summary = tapered(result.model);
+    expect(summary.state).toBe('fits');
+    // The wrist-side edge is looser by the taper, so the spare is the clearance at the widest slice or more.
+    expect(summary.spareMm!).toBeGreaterThanOrEqual(6 - 0.3);
+    expect(fitOf(result.model, 58, 40, 6).state).toBe('fits');
+  });
+});
+
+describe('resizeRing with the worn arm: no red angle on tapered wrists (decision 9, design 6.8)', () => {
+  const armArb = fc.record({
+    width: fc.double({ min: 50, max: 70, noNaN: true }),
+    ratio: fc.double({ min: 0.6, max: 0.8, noNaN: true }),
+    taper: fc.double({ min: 0, max: 0.15, noNaN: true }),
+  });
+  it('after resizing a tube band for the widest slice, evaluateFit shows no presses, mixed or cannot-pass at any angle', () => {
+    checkProperty('resizeRing with the arm: no presses at any angle', fc.property(
+      armArb,
+      fc.double({ min: 10, max: 45, noNaN: true }),
+      fc.constantFrom(6, 13, 25),
+      fc.double({ min: -10, max: 10, noNaN: true }),
+      (arm, bandMm, clearance, tiltDeg) => {
+        const thickness = arm.width * arm.ratio;
+        const wrist = wristMeasurement(arm.width, thickness, { taper: arm.taper });
+        const placement: Placement = { slideMm: 0, tiltDeg, rollDeg: 0 };
+        const band = fixtureModel('Band', [tubeRingPart({ inner1Mm: 30.8, inner2Mm: 30.8, wallMm: 4.2, heightMm: bandMm })]);
+        const result = resizeRing({
+          model: band, ringPartId: 'band', widthMm: arm.width, thicknessMm: thickness, clearanceMm: clearance, rollDeg: 0,
+          arm: armProfileOf(wrist), placement,
+        });
+        const fit = evaluateFit({
+          parts: result.model, choice: { kind: 'part', partId: 'band' }, wrist, placement, closure: 'closed', clearanceMm: clearance, sign: 1,
+        }).analysis.summary;
+        return !['presses', 'mixed', 'cannot-pass'].includes(fit.state) && !fit.classes.includes('r');
+      }), 100);
   });
 });

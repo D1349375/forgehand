@@ -96,7 +96,7 @@ describe('agent contract', () => {
     });
     it('does not grow with the tool set: no per-tool names appear in the schema', () => {
       const text = JSON.stringify(schema);
-      for (const name of ['generate_design', 'edit_design', 'select_parts', 'explode_view', 'wear_on_arm']) {
+      for (const name of ['generate_design', 'edit_design', 'select_parts', 'explode_view', 'attach_to_body']) {
         expect(text).not.toContain(name);
       }
     });
@@ -239,7 +239,7 @@ describe('agent contract', () => {
       const base = { instruction: 'x', requestId: 'r', tryOn: false, cameraOn: false, history: [] };
       expect(() => AgentRequestSchema.parse({ ...base, workspace: emptyWorkspace() })).not.toThrow();
       expect(() => AgentRequestSchema.parse(base)).toThrow();
-      expect(Object.keys(AgentRequestSchema.shape)).toEqual(['instruction', 'requestId', 'workspace', 'tryOn', 'cameraOn', 'history', 'printer', 'detail']);
+      expect(Object.keys(AgentRequestSchema.shape)).toEqual(['instruction', 'requestId', 'workspace', 'tryOn', 'cameraOn', 'history', 'printer', 'detail', 'body']);
     });
   });
 

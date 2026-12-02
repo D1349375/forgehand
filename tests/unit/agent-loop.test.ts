@@ -305,7 +305,7 @@ describe('server/agent.ts runAgent loop', () => {
   });
 
   it('labels every tool event with the tool label, and an unknown tool with 其他步驟', async () => {
-    const names = ['generate_design', 'edit_design', 'select_parts', 'get_project_state', 'explode_view', 'wear_on_arm', 'no_such_tool'];
+    const names = ['generate_design', 'edit_design', 'select_parts', 'get_project_state', 'explode_view', 'attach_to_body', 'no_such_tool'];
     script
       .mockResolvedValueOnce({
         type: 'tool_calls', note: null, reply: null,
@@ -322,7 +322,7 @@ describe('server/agent.ts runAgent loop', () => {
     const toolEvents = events.filter(e => e.name === 'tool').map(e => ToolEventSchema.parse(e.data));
     expect(toolEvents.map(e => [e.tool, e.label])).toEqual([
       ['generate_design', '生成設計'], ['edit_design', '修改設計'], ['select_parts', '選取零件'],
-      ['get_project_state', '檢視目前狀態'], ['explode_view', '爆炸圖'], ['wear_on_arm', '護臂試戴'],
+      ['get_project_state', '檢視目前狀態'], ['explode_view', '爆炸圖'], ['attach_to_body', '試戴'],
       ['no_such_tool', UNKNOWN_TOOL_LABEL],
     ]);
     expect(UNKNOWN_TOOL_LABEL).toBe('其他步驟');
@@ -534,7 +534,7 @@ describe('server/agent.ts runAgent loop', () => {
     expect(AGENT_INSTRUCTIONS).toContain('select_parts');
     expect(AGENT_INSTRUCTIONS).toContain('get_project_state');
     expect(AGENT_INSTRUCTIONS).toContain('explode_view');
-    expect(AGENT_INSTRUCTIONS).toContain('wear_on_arm');
+    expect(AGENT_INSTRUCTIONS).toContain('attach_to_body');
     expect(AGENT_INSTRUCTIONS).toContain('set_camera_image');
     expect(AGENT_INSTRUCTIONS).toContain('- set_camera_image only shows or hides the camera image; it changes no object.');
     expect(AGENT_INSTRUCTIONS).toContain('Only the following controlled solid primitives');

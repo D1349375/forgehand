@@ -132,7 +132,7 @@ describe('agentRunReducer', () => {
     // The labels the server sends for its nine tools, and the fallback label for a tool it does not know.
     const labels: Record<string, string> = {
       generate_design: '生成設計', edit_design: '修改設計', select_parts: '選取零件', get_project_state: '檢視目前狀態',
-      explode_view: '爆炸圖', wear_on_arm: '護臂試戴', set_active_object: '切換物件', set_transform: '移動物件',
+      explode_view: '爆炸圖', attach_to_body: '試戴', set_active_object: '切換物件', set_transform: '移動物件',
       remove_object: '刪除物件', mystery_tool: UNKNOWN_TOOL_LABEL,
     };
     const tools = Object.keys(labels);

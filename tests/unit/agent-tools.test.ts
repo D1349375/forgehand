@@ -110,30 +110,32 @@ describe('agent local tools', () => {
     });
   });
 
-  describe('wear_on_arm', () => {
+  describe('attach_to_body', () => {
     it('asks the user to turn the camera on when it is off (ok:false, no tryOn change)', async () => {
-      const result = await runTool(call('wear_on_arm', { enabled: true }), withModel({ cameraOn: false }), provider, signal);
+      const result = await runTool(call('attach_to_body', { anchor: 'wrist' }), withModel({ cameraOn: false }), provider, signal);
       expect(result.ok).toBe(false);
       expect(result.summary).toBe('請先開啟攝影機再試戴。');
       expect(result.stateChange).toBeNull();
       expect(result.detail).toMatchObject({ cameraOn: false, message: '請先開啟攝影機再試戴。' });
     });
-    it('turns tryOn on when the camera is on and enabled, with an honest stand-in message', async () => {
-      const result = await runTool(call('wear_on_arm', { enabled: true }), withModel({ cameraOn: true }), provider, signal);
+    it('turns tryOn on and sets bodyFit when the camera is on and anchored to the wrist', async () => {
+      const result = await runTool(call('attach_to_body', { anchor: 'wrist' }), withModel({ cameraOn: true }), provider, signal);
       expect(result.ok).toBe(true);
       expect(result.stateChange?.tryOn).toBe(true);
-      const honest = '已開啟護臂試戴（目前顯示預設護臂，尚未套用你的設計）。';
-      expect(result.summary).toBe(honest);
-      expect((result.detail as { message: string }).message).toBe(honest);
+      expect(result.stateChange?.bodyFit).toEqual({ anchor: 'wrist', objectId: 'obj-1' });
+      const shown = '已開啟試戴，物件會顯示在你的手腕上。';
+      expect(result.summary).toBe(shown);
+      expect((result.detail as { message: string }).message).toBe(shown);
     });
-    it('turns tryOn off when disabled', async () => {
-      const result = await runTool(call('wear_on_arm', { enabled: false }), withModel({ cameraOn: true, tryOn: true }), provider, signal);
+    it('turns tryOn off and clears bodyFit when anchored off', async () => {
+      const result = await runTool(call('attach_to_body', { anchor: 'off' }), withModel({ cameraOn: true, tryOn: true }), provider, signal);
       expect(result.ok).toBe(true);
       expect(result.stateChange?.tryOn).toBe(false);
-      expect(result.summary).toBe('已關閉護臂試戴。');
+      expect(result.stateChange?.bodyFit).toEqual({ anchor: 'off', objectId: null });
+      expect(result.summary).toBe('已關閉試戴。');
     });
     it('returns NO_MODEL when the scene is empty', async () => {
-      const result = await runTool(call('wear_on_arm', { enabled: true }), noModel({ cameraOn: true }), provider, signal);
+      const result = await runTool(call('attach_to_body', { anchor: 'wrist' }), noModel({ cameraOn: true }), provider, signal);
       expect(result.ok).toBe(false);
       expect(result.detail).toMatchObject({ code: 'NO_MODEL' });
       expect(result.stateChange).toBeNull();
@@ -182,7 +184,7 @@ describe('agent local tools', () => {
     it.each([
       ['select_parts', { partIds: ['housing'] }],
       ['explode_view', { amount: 0.5 }],
-      ['wear_on_arm', { enabled: true }],
+      ['attach_to_body', { anchor: 'wrist' }],
     ])('%s returns a change that applies to the working workspace', async (tool, args) => {
       const state = twoObjects({ cameraOn: true });
       const result = await runTool(call(tool, args), state, provider, signal);
@@ -193,9 +195,11 @@ describe('agent local tools', () => {
       if (tool === 'select_parts') expect(after.selection).toEqual({ objectId: 'obj-1', partIds: ['housing'] });
       if (tool === 'explode_view') expect(after.display.explode).toBe(0.5);
     });
-    it('wear_on_arm changes only tryOn', async () => {
-      const result = await runTool(call('wear_on_arm', { enabled: true }), withModel({ cameraOn: true }), provider, signal);
-      expect(result.stateChange).toEqual({ activeObjectId: null, object: null, selection: null, explode: null, tryOn: true });
+    it('attach_to_body changes only tryOn and bodyFit', async () => {
+      const result = await runTool(call('attach_to_body', { anchor: 'wrist' }), withModel({ cameraOn: true }), provider, signal);
+      expect(result.stateChange).toEqual({
+        activeObjectId: null, object: null, selection: null, explode: null, tryOn: true, bodyFit: { anchor: 'wrist', objectId: 'obj-1' },
+      });
     });
   });
 
@@ -225,9 +229,9 @@ describe('agent local tools', () => {
       ['explode_view: missing amount', call('explode_view', {})],
       ['explode_view: wrong type', call('explode_view', { amount: '0.5' })],
       ['explode_view: out of range', call('explode_view', { amount: 2 })],
-      ['wear_on_arm: not an object', rawCall('wear_on_arm', 'true')],
-      ['wear_on_arm: missing enabled', call('wear_on_arm', {})],
-      ['wear_on_arm: wrong type', call('wear_on_arm', { enabled: 'yes' })],
+      ['attach_to_body: not an object', rawCall('attach_to_body', 'true')],
+      ['attach_to_body: missing anchor', call('attach_to_body', {})],
+      ['attach_to_body: wrong anchor', call('attach_to_body', { anchor: 'arm' })],
       ['set_camera_image: not an object', rawCall('set_camera_image', 'false')],
       ['set_camera_image: bad JSON', rawCall('set_camera_image', '{visible:')],
       ['set_camera_image: missing visible', call('set_camera_image', {})],
@@ -275,7 +279,7 @@ describe('agent local tools', () => {
       expect(result.stateChange).toBeNull();
       // The message lists the real tools so the model can correct itself.
       expect(result.summary).toContain('generate_design');
-      expect(result.summary).toContain('wear_on_arm');
+      expect(result.summary).toContain('attach_to_body');
     });
   });
 });

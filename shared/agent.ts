@@ -3,6 +3,7 @@ import { FaceIdSchema, JointMethodSchema, JointNeedsSchema, JointSchema, MAX_JOI
 import { ExportScopeSchema } from './export-plan';
 import { MaterialIdSchema } from './materials';
 import { DetailModeSchema, type DetailMode } from './edit';
+import { BodySnapshotSchema, FitSummarySchema, type BodySnapshot } from './body';
 import { PartIdSchema, PartSchema } from './model';
 import { DEFAULT_PRINTER_PROFILE, PrinterProfileSchema, type PrinterProfile } from './printer';
 import {
@@ -59,6 +60,11 @@ export const StateChangeSchema = z.strictObject({
   exportDialog: ExportScopeSchema.nullable().optional(),
   /** Session state like `tryOn`: true hides the camera image, false shows it. Absent or null means no change. */
   cameraHidden: z.boolean().nullable().optional(),
+  /** Session state like `tryOn`: the object worn on the wrist (`wrist`) or none (`off`). Absent or null means no change. */
+  bodyFit: z.strictObject({
+    anchor: z.enum(['wrist', 'off']),
+    objectId: ObjectIdSchema.nullable(),
+  }).nullable().optional(),
 });
 export type StateChange = z.infer<typeof StateChangeSchema>;
 
@@ -194,12 +200,26 @@ export const JointToolDetailSchema = z.strictObject({
 });
 export type JointToolDetail = z.infer<typeof JointToolDetailSchema>;
 
-export const WearOnArmDetailSchema = z.strictObject({
-  tryOn: z.boolean(),
+export const AttachToBodyDetailSchema = z.strictObject({
+  anchor: z.enum(['wrist', 'off']),
+  /** The object worn on the wrist, or null when body fit is off. */
+  objectId: ObjectIdSchema.nullable(),
   cameraOn: z.boolean(),
   message: z.string().trim().min(1).max(500),
 });
-export type WearOnArmDetail = z.infer<typeof WearOnArmDetailSchema>;
+export type AttachToBodyDetail = z.infer<typeof AttachToBodyDetailSchema>;
+/** The result of `fit_to_body`: the fit before and after, both computed by the shared fit functions (body-fit R68). */
+export const FitToBodyDetailSchema = z.strictObject({
+  objectId: ObjectIdSchema,
+  method: z.enum(['resize', 'edit']),
+  before: FitSummarySchema,
+  /** Null when the change was not applied. */
+  after: FitSummarySchema.nullable(),
+  /** Number of parts that changed. */
+  changes: z.number().int().min(0).max(10000),
+  message: z.string().trim().min(1).max(1000),
+});
+export type FitToBodyDetail = z.infer<typeof FitToBodyDetailSchema>;
 
 export const SetCameraImageDetailSchema = z.strictObject({
   visible: z.boolean(),
@@ -252,6 +272,8 @@ export const AgentRequestSchema = z.strictObject({
   printer: PrinterProfileSchema.optional(),
   // How detailed the models of this request are (design-fidelity R20). A missing value means concept mode.
   detail: DetailModeSchema.optional(),
+  // The measurement of the object worn on the wrist, sent while body fit is on (body-fit R65). Never an image.
+  body: BodySnapshotSchema.optional(),
 });
 
 export { DetailModeSchema, type DetailMode };
@@ -275,6 +297,8 @@ export interface AgentRequest {
   printer?: PrinterProfile;
   /** Always set by validateAgentRequest (concept when the request leaves it out); a request built by hand may omit it. */
   detail?: DetailMode;
+  /** The body-fit measurement while body fit is on (body-fit R65). Passed through as sent; the tools recompute the fit. */
+  body?: BodySnapshot;
 }
 
 /**

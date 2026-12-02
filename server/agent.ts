@@ -13,6 +13,7 @@ import { LANGUAGE_LINE, UI_NAMES } from './i18n/instructions';
 import { runTool, type AgentWorkingState } from './agent-tools';
 import { argsShapeText, getTool, listTools } from './tools';
 import { detailOf, langOf } from './tools/helpers';
+import { measurementLine } from './tools/fit-to-body';
 import { DISASSEMBLY_TEXT, LOAD_TEXT, methodText, printerOf, sideText, UNKNOWN_NEED_TEXT } from './tools/joint-helpers';
 
 /** Sanitized message for a run that hit its total time limit (also used by the route's final bound). */
@@ -51,6 +52,7 @@ export async function runAgent(
     printer: req.printer ?? DEFAULT_PRINTER_PROFILE,
     lang: options.lang,
     detail: req.detail ?? 'concept',
+    body: req.body ?? null,
   };
 
   // Compact round history (no full ModelSpec, no stateChange) sent to the model.
@@ -195,6 +197,8 @@ export function workspaceSnapshot(state: AgentWorkingState): string {
   // The setting of the detail switch, so the agent knows it before it asks about internals (design-fidelity R22).
   const detailLine = `Detail mode setting: ${detailOf(state)}.`;
   if (workspace.objects.length === 0) return `工作區沒有物件。\n${detailLine}`;
+  // The body-fit measurement while the user fits an object (body-fit R65, R72); absent without a wrist size.
+  const measurement = measurementLine(state);
   const lines = workspace.objects.map(object =>
     `- ${object.id}「${object.model.name}」${object.model.parts.length} 個零件，位置 ${vectorText(object.transform.position)} m，角度 ${vectorText(object.transform.rotation)}°，材料 ${object.material ? MATERIALS[object.material].label : UNKNOWN_NEED_TEXT}${object.id === workspace.activeObjectId ? '【目前物件】' : ''}`);
   const active = activeObject(workspace);
@@ -205,6 +209,7 @@ export function workspaceSnapshot(state: AgentWorkingState): string {
     ...lines,
     ...jointSnapshotLines(state),
     `${activeText}試戴：${state.tryOn ? '已開啟' : '關閉'}。`,
+    ...(measurement === null ? [] : [measurement]),
     detailLine,
   ].join('\n');
 }
@@ -274,6 +279,11 @@ ${LANGUAGE_LINE.agent[lang]}
 - Metal and plastic parts are fastened mechanically (screws or pins), not glued alone. Hole sizes come from the user's printer profile, which you cannot change.
 - set_transform on a jointed object moves its whole assembly. An object leaves its assembly only when its joint is removed (remove_joint, only when the user asks).
 - set_camera_image only shows or hides the camera image; it changes no object. Use it when the user asks to hide or show the camera image (${UI_NAMES.cameraImage[lang]}).
+- attach_to_body shows the user's own object on the user's wrist (anchor wrist), or takes it off (anchor off). It needs the camera on and never starts it. It does not change the design.
+- Sizes from body fit are estimates unless their source is card or tape. When you quote a size, name its source (camera estimate, card or tape measure).
+- You cannot measure the wrist. The user measures it in the fit panel. If the state has no wrist measurement, ask the user to measure it in the fit panel.
+- fit_to_body needs a wrist measurement. It sizes the ring of the object to the wrist plus the clearance.
+- After fit_to_body, report the fit numbers from the tool result, and no other fit numbers.
 - You cannot save or download files. To export, call prepare_export, then tell the user to press ${UI_NAMES.downloadKit[lang]} in the export dialog. Before they download, mention the problems prepare_export returns and offer to fix them. The kit contains STL files per print piece, a 3MF for slicers, a BOM (CSV and Markdown), an assembly sheet and a GLB. STEP files, drawings, print-service orders and slicing are not supported.
 - generate_design and edit_design know typical published sizes of common components (cells, boards, motors, switches, enclosure walls). Do not make up sizes for them; to get typical internals, call those tools in detailed mode.
 - The state shows "Detail mode setting": concept or detailed. In concept mode, when the product usually has electronics or mechanisms and the user did not say whether to include them, you may ask once in your final reply whether to add typical internals before you generate. When the user asks for internals, call generate_design with detail "detailed", or edit_design with an instruction to add the typical internals to an existing object. Never ask again after the user has answered.

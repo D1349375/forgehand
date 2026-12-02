@@ -1,3 +1,4 @@
+import type { BodySnapshot } from '../shared/body';
 import type { DetailMode, ToolCall, ToolResult } from '../shared/agent';
 import type { Lang } from '../shared/i18n/lang';
 import type { PrinterProfile } from '../shared/printer';
@@ -29,6 +30,8 @@ export interface AgentWorkingState {
   lang?: Lang;
   /** How detailed the models of this run are (design-fidelity R20); concept when absent. Read it with `detailOf(state)`. */
   detail?: DetailMode;
+  /** The body-fit measurement of the request while body fit is on (body-fit R65); null or absent when it is not. */
+  body?: BodySnapshot | null;
 }
 
 /** Sources of ids and time for tools that create objects; tests inject fixed ones. */

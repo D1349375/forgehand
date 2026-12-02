@@ -43,7 +43,6 @@ export const SCAN_BASELINE: Readonly<Record<string, number>> = Object.freeze({
   'server/tools/set-material.ts': 4,
   'server/tools/set-transform.ts': 3,
   'server/tools/update-joint.ts': 5,
-  'server/tools/wear-on-arm.ts': 4,
   'shared/agent.ts': 7,
   'shared/contact.ts': 3,
   'shared/demo.ts': 12,

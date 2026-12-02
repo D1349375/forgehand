@@ -249,7 +249,9 @@ The mask hides the far side of the worn object behind the real arm (skin or slee
 
 ## Task 6 — The agent closes the loop: attach_to_body, fit_to_body, the fit card, README
 
-`[ ]` · P0 · R63–R72, R82, R86, R108 (README), R111, R117, R118
+`[~]` · P0 · R63–R72, R82, R86, R108 (README), R111, R117, R118
+
+Split into 6a (server side and the widest-slice resize, done) and 6b (browser side, README).
 
 `attach_to_body` replaces `wear_on_arm`; `fit_to_body` resizes the ring from the measurement and a clearance (locally for tube and torus, through the edit task otherwise); the request carries the measurement; the fit card shows before and after; 調整為合適尺寸 runs the same resize; README documents body fit. Ends the P0 part with the full e2e suite.
 
