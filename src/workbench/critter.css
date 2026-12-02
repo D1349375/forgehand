@@ -1,0 +1,165 @@
+/* The mascot's poses (workbench-ui requirement 15). The pose is `data-critter-state` on `.critter`; Critter.tsx renders the art.
+   Two properties carry the motion so they never fight: `translate` for the slide in from the right edge, `transform` for bounces,
+   shakes, blinks and the parts. Every part turns around its own data-pivot (view-box units of the 240 x 240 art). The art has inline
+   display rules on #critter-mouth-closed and #critter-hide-plates, so the rules that show or hide them use !important.
+   Nothing flashes: no opacity or colour changes at all. Under prefers-reduced-motion nothing animates; each pose stays in place. */
+
+.critter {
+  --critter-size: 120px;
+  position: fixed;
+  right: 16px;
+  bottom: var(--bottom);
+  width: var(--critter-size);
+  height: var(--critter-size);
+  z-index: 10;
+  pointer-events: none;
+  translate: 28% 0;
+  transition: translate .45s ease-out
+}
+.critter svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible
+}
+.critter g[data-pivot] {
+  transform-box: view-box
+}
+@media (max-width: 800px) {
+  .critter {
+    --critter-size: 80px;
+    right: 8px
+  }
+}
+
+/* Pivots of the parts, in view-box units (the same numbers as data-pivot in the art). */
+.critter #critter-claw-left { transform-origin: 67px 158px }
+.critter #critter-claw-right { transform-origin: 173px 158px }
+.critter #critter-claw-left-upper,
+.critter #critter-claw-left-lower { transform-origin: 53px 174px }
+.critter #critter-claw-right-upper,
+.critter #critter-claw-right-lower { transform-origin: 187px 174px }
+.critter #critter-ear-left { transform-origin: 72px 74px }
+.critter #critter-ear-right { transform-origin: 168px 74px }
+.critter #critter-eye-left { transform-origin: 93px 99px }
+.critter #critter-eye-right { transform-origin: 147px 99px }
+
+/* The art's own display rules: the plates and the closed mouth are shown only in the poses that need them. */
+.critter #critter-hide-plates { display: none !important }
+.critter #critter-mouth-closed { display: none }
+
+/* lurking: tucked behind the right edge. Only the visor band with the eye slit shows (the clip), and the eyes blink slowly. */
+.critter[data-critter-state="lurking"] {
+  translate: 28% 0
+}
+.critter[data-critter-state="lurking"] svg {
+  clip-path: inset(33% 0 50% 0)
+}
+.critter[data-critter-state="lurking"] #critter-hide-plates { display: inline !important }
+.critter[data-critter-state="lurking"] #critter-mouth,
+.critter[data-critter-state="lurking"] #critter-claw-left,
+.critter[data-critter-state="lurking"] #critter-claw-right,
+.critter[data-critter-state="lurking"] #critter-ear-left,
+.critter[data-critter-state="lurking"] #critter-ear-right { display: none !important }
+.critter[data-critter-state="lurking"] #critter-eye-left,
+.critter[data-critter-state="lurking"] #critter-eye-right {
+  animation: critter-blink 5s ease-in-out infinite
+}
+
+/* peek: half in, the mouth closed, the eyes look left and right. */
+.critter[data-critter-state="peek"] {
+  translate: 50% 0
+}
+.critter[data-critter-state="peek"] #critter-mouth-open,
+.critter[data-critter-state="worried"] #critter-mouth-open { display: none !important }
+.critter[data-critter-state="peek"] #critter-mouth-closed,
+.critter[data-critter-state="worried"] #critter-mouth-closed { display: inline !important }
+.critter[data-critter-state="peek"] #critter-eye-left,
+.critter[data-critter-state="peek"] #critter-eye-right {
+  animation: critter-look 6s ease-in-out infinite
+}
+
+/* working: half in, the ears twitch, the claws open and close slowly. */
+.critter[data-critter-state="working"] {
+  translate: 50% 0
+}
+.critter[data-critter-state="working"] #critter-ear-left { animation: critter-twitch 2.4s ease-in-out infinite; --twitch: -7deg }
+.critter[data-critter-state="working"] #critter-ear-right { animation: critter-twitch 2.4s ease-in-out infinite; --twitch: 7deg }
+.critter[data-critter-state="working"] #critter-claw-left-upper { animation: critter-jaw 3.6s ease-in-out infinite; --jaw: -14deg }
+.critter[data-critter-state="working"] #critter-claw-left-lower { animation: critter-jaw 3.6s ease-in-out infinite; --jaw: 12deg }
+.critter[data-critter-state="working"] #critter-claw-right-upper { animation: critter-jaw 3.6s ease-in-out infinite; --jaw: 14deg }
+.critter[data-critter-state="working"] #critter-claw-right-lower { animation: critter-jaw 3.6s ease-in-out infinite; --jaw: -12deg }
+
+/* pop: the startle. It jumps in from the edge in about 0.3 s with a small overshoot, shakes once, and holds: mouth open, claws wide. */
+.critter[data-critter-state="pop"] {
+  translate: 0 0;
+  animation: critter-pop-in .3s cubic-bezier(.2, .8, .3, 1) 1 both, critter-shake .4s ease-in-out .3s 1 both
+}
+.critter[data-critter-state="pop"] #critter-claw-left-upper { transform: rotate(-18deg) }
+.critter[data-critter-state="pop"] #critter-claw-left-lower { transform: rotate(14deg) }
+.critter[data-critter-state="pop"] #critter-claw-right-upper { transform: rotate(18deg) }
+.critter[data-critter-state="pop"] #critter-claw-right-lower { transform: rotate(-14deg) }
+
+/* happy: fully in, a small bounce, the claws wave, the mouth open. */
+.critter[data-critter-state="happy"] {
+  translate: 0 0;
+  animation: critter-bounce 1.6s ease-in-out infinite
+}
+.critter[data-critter-state="happy"] #critter-claw-left { animation: critter-wave 1.2s ease-in-out infinite; --wave: -9deg }
+.critter[data-critter-state="happy"] #critter-claw-right { animation: critter-wave 1.2s ease-in-out infinite; --wave: 9deg }
+
+/* worried: half in, the mouth closed, a slight shiver. */
+.critter[data-critter-state="worried"] {
+  translate: 50% 0;
+  animation: critter-shiver .5s ease-in-out infinite
+}
+
+@keyframes critter-pop-in {
+  from { translate: 100% 0 }
+  75% { translate: -5% 0 }
+  to { translate: 0 0 }
+}
+@keyframes critter-shake {
+  0%, 100% { transform: rotate(0) }
+  25% { transform: rotate(-3deg) }
+  75% { transform: rotate(3deg) }
+}
+@keyframes critter-blink {
+  0%, 90%, 100% { transform: scaleY(1) }
+  94% { transform: scaleY(.1) }
+}
+@keyframes critter-look {
+  0%, 30% { transform: translateX(0) }
+  40%, 60% { transform: translateX(-3px) }
+  70%, 100% { transform: translateX(3px) }
+}
+@keyframes critter-twitch {
+  0%, 80%, 100% { transform: rotate(0) }
+  85% { transform: rotate(var(--twitch)) }
+  90% { transform: rotate(0) }
+}
+@keyframes critter-jaw {
+  0%, 100% { transform: rotate(0) }
+  50% { transform: rotate(var(--jaw)) }
+}
+@keyframes critter-wave {
+  0%, 100% { transform: rotate(0) }
+  50% { transform: rotate(var(--wave)) }
+}
+@keyframes critter-bounce {
+  0%, 100% { transform: translateY(0) }
+  50% { transform: translateY(-4px) }
+}
+@keyframes critter-shiver {
+  0%, 100% { transform: translateX(0) }
+  25% { transform: translateX(-1px) }
+  75% { transform: translateX(1px) }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .critter,
+  .critter * {
+    animation: none !important;
+    transition: none !important
+  }
+}

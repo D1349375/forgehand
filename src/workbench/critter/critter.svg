@@ -1,0 +1,135 @@
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="240" height="240" viewBox="0 0 240 240">
+  <style type="text/css">
+    .fh-plate { fill: #0c1922; }
+    .fh-plate-hi { fill: #12303d; }
+    .fh-line { fill: none; stroke: #71dce8; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+    .fh-eye { fill: #71dce8; }
+    .fh-mouth { fill: #071118; }
+    .fh-accent { fill: #ffc53d; }
+    .fh-fang { fill: #deebf1; }
+  </style>
+  <defs>
+    <filter id="critter-fh-glow" filterUnits="userSpaceOnUse" x="0" y="0" width="240" height="240" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="1.45" result="halo"/>
+      <feMerge>
+        <feMergeNode in="halo"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <g id="critter-shadow" data-pivot="120 218">
+    <ellipse class="fh-plate-hi" cx="120" cy="218" rx="64" ry="6.5" opacity=".13"/>
+    <ellipse class="fh-plate-hi" cx="120" cy="218" rx="59" ry="4.8" opacity=".13"/>
+    <ellipse class="fh-plate-hi" cx="120" cy="218" rx="52" ry="3.4" opacity=".18"/>
+  </g>
+
+  <g id="critter-claw-left" data-pivot="67 158">
+    <path class="fh-plate" d="M63 147 L78 159 L57 179 L44 169 Z"/>
+    <path class="fh-plate-hi" d="M65 149 L75 157 L55 175 L48 169 Z"/>
+    <path class="fh-accent" d="M64 151 L74 159 L70 164 L60 156 Z"/>
+    <path class="fh-accent" opacity=".67" d="M59 158 L68 165 L65 168 L56 161 Z"/>
+    <circle class="fh-mouth" cx="67" cy="158" r="1.7"/>
+    <g id="critter-claw-left-upper" data-pivot="53 174">
+      <path class="fh-plate" d="M54 167 C45 164 35 167 28 174 C22 180 19 188 19 194 L27 200 L34 191 L32 188 C34 181 42 176 49 179 L55 181 L60 173 Z"/>
+      <path class="fh-plate-hi" d="M53 170 C43 168 34 172 28 179 C24 183 23 189 22 193 L26 196 L31 190 L29 188 C32 179 40 174 50 176 L55 178 L57 174 Z"/>
+      <path class="fh-line" opacity=".72" filter="url(#critter-fh-glow)" d="M54 167 C45 164 35 167 28 174 C22 180 19 188 19 194 L27 200 L34 191 L32 188 C34 181 42 176 49 179 L55 181 L60 173 Z"/>
+    </g>
+    <g id="critter-claw-left-lower" data-pivot="53 174">
+      <path class="fh-plate" d="M52 167 C62 167 70 174 71 184 C72 198 60 207 46 207 L49 197 C57 196 62 191 60 186 C59 182 55 180 50 179 L46 172 Z"/>
+      <path class="fh-plate-hi" d="M54 170 C63 171 68 178 68 185 C68 195 60 202 50 204 L51 199 C58 198 64 192 63 185 C62 179 56 176 51 177 L50 173 Z"/>
+      <path class="fh-line" opacity=".66" filter="url(#critter-fh-glow)" d="M52 167 C62 167 70 174 71 184 C72 198 60 207 46 207 L49 197 C57 196 62 191 60 186 C59 182 55 180 50 179 L46 172 Z"/>
+    </g>
+    <circle class="fh-plate-hi" cx="53" cy="174" r="4.4"/>
+    <circle class="fh-mouth" cx="53" cy="174" r="2.8"/>
+  </g>
+  <g id="critter-claw-right" data-pivot="173 158">
+    <path class="fh-plate" d="M177 147 L162 159 L183 179 L196 169 Z"/>
+    <path class="fh-plate-hi" d="M175 149 L165 157 L185 175 L192 169 Z"/>
+    <path class="fh-accent" d="M176 151 L166 159 L170 164 L180 156 Z"/>
+    <path class="fh-accent" opacity=".67" d="M181 158 L172 165 L175 168 L184 161 Z"/>
+    <circle class="fh-mouth" cx="173" cy="158" r="1.7"/>
+    <g id="critter-claw-right-upper" data-pivot="187 174">
+      <path class="fh-plate" d="M186 167 C195 164 205 167 212 174 C218 180 221 188 221 194 L213 200 L206 191 L208 188 C206 181 198 176 191 179 L185 181 L180 173 Z"/>
+      <path class="fh-plate-hi" d="M187 170 C197 168 206 172 212 179 C216 183 217 189 218 193 L214 196 L209 190 L211 188 C208 179 200 174 190 176 L185 178 L183 174 Z"/>
+      <path class="fh-line" opacity=".72" filter="url(#critter-fh-glow)" d="M186 167 C195 164 205 167 212 174 C218 180 221 188 221 194 L213 200 L206 191 L208 188 C206 181 198 176 191 179 L185 181 L180 173 Z"/>
+    </g>
+    <g id="critter-claw-right-lower" data-pivot="187 174">
+      <path class="fh-plate" d="M188 167 C178 167 170 174 169 184 C168 198 180 207 194 207 L191 197 C183 196 178 191 180 186 C181 182 185 180 190 179 L194 172 Z"/>
+      <path class="fh-plate-hi" d="M186 170 C177 171 172 178 172 185 C172 195 180 202 190 204 L189 199 C182 198 176 192 177 185 C178 179 184 176 189 177 L190 173 Z"/>
+      <path class="fh-line" opacity=".66" filter="url(#critter-fh-glow)" d="M188 167 C178 167 170 174 169 184 C168 198 180 207 194 207 L191 197 C183 196 178 191 180 186 C181 182 185 180 190 179 L194 172 Z"/>
+    </g>
+    <circle class="fh-plate-hi" cx="187" cy="174" r="4.4"/>
+    <circle class="fh-mouth" cx="187" cy="174" r="2.8"/>
+  </g>
+
+  <g id="critter-ear-left" data-pivot="72 74">
+    <path class="fh-plate" d="M57 70 L67 59 L83 73 L73 84 Z"/>
+    <circle class="fh-mouth" cx="72" cy="74" r="7.3"/>
+    <circle class="fh-accent" cx="72" cy="74" r="5.9"/>
+    <path class="fh-plate" opacity=".65" d="M68 76 L74 70 L76 72 L70 78 Z"/>
+    <path class="fh-plate" d="M21 36 L25 31 L59 42 L74 62 L59 78 L42 68 Z"/>
+    <path class="fh-plate-hi" d="M26 36 L56 46 L68 62 L58 73 L45 65 Z"/>
+    <path class="fh-line" opacity=".71" filter="url(#critter-fh-glow)" d="M21 36 L25 31 L59 42 L74 62 L59 78 L42 68 Z"/>
+    <circle class="fh-plate" cx="34" cy="43" r="3.6"/>
+    <circle class="fh-mouth" cx="34" cy="43" r="2.3"/>
+  </g>
+  <g id="critter-ear-right" data-pivot="168 74">
+    <path class="fh-plate" d="M183 69 L173 58 L157 73 L167 84 Z"/>
+    <circle class="fh-mouth" cx="168" cy="74" r="7.3"/>
+    <circle class="fh-accent" cx="168" cy="74" r="5.9"/>
+    <path class="fh-plate" opacity=".65" d="M172 76 L166 70 L164 72 L170 78 Z"/>
+    <path class="fh-plate" d="M219 31 L215 26 L179 40 L165 61 L181 77 L198 65 Z"/>
+    <path class="fh-plate-hi" d="M214 31 L182 44 L171 61 L182 72 L195 62 Z"/>
+    <path class="fh-line" opacity=".71" filter="url(#critter-fh-glow)" d="M219 31 L215 26 L179 40 L165 61 L181 77 L198 65 Z"/>
+    <circle class="fh-plate" cx="206" cy="39" r="3.6"/>
+    <circle class="fh-mouth" cx="206" cy="39" r="2.3"/>
+  </g>
+
+  <g id="critter-body" data-pivot="120 115">
+    <path class="fh-plate" d="M82 65 H158 L194 115 L158 165 H82 L46 115 Z"/>
+    <path class="fh-plate-hi" d="M85 70 H155 L186 113 L160 122 H80 L54 113 Z"/>
+    <path class="fh-plate-hi" d="M53 117 L81 125 L90 149 L103 160 H85 Z"/>
+    <path class="fh-plate-hi" d="M187 117 L159 125 L150 149 L137 160 H155 Z"/>
+    <path class="fh-plate-hi" d="M88 127 H152 L144 149 L133 160 H107 L96 149 Z"/>
+    <path class="fh-plate" d="M61 104 L75 87 H165 L179 104 L167 113 H73 Z"/>
+    <path class="fh-line" opacity=".84" filter="url(#critter-fh-glow)" d="M82 65 H158 L194 115 L158 165 H82 L46 115 Z"/>
+    <path class="fh-line" opacity=".24" filter="url(#critter-fh-glow)" d="M62 96 L83 68 H157 L170 85 M60 119 L79 125 M180 119 L161 125"/>
+    <path class="fh-line" opacity=".28" filter="url(#critter-fh-glow)" d="M61 121 H66 L68.5 125 L66 129 H61 L58.5 125 Z M174 121 H179 L181.5 125 L179 129 H174 L171.5 125 Z"/>
+    <path class="fh-mouth" d="M61 122 H66 L67.6 125 L66 128 H61 L59.4 125 Z M174 122 H179 L180.6 125 L179 128 H174 L172.4 125 Z"/>
+  </g>
+
+  <g id="critter-mouth" data-pivot="120 120">
+    <g id="critter-mouth-open" data-pivot="120 120">
+      <path class="fh-mouth" d="M81 118 H159 Q165 118 162.5 124 C159 137 152 150 146 155 Q144.5 157 141 157 H99 Q95.5 157 94 155 C88 150 81 137 77.5 124 Q75 118 81 118 Z"/>
+      <path class="fh-plate" opacity=".85" d="M93 151 C98 142 110 139 120 142 C130 139 142 142 147 151 L144 155 H96 Z"/>
+      <g id="critter-fang" data-pivot="140 120">
+        <path class="fh-fang" d="M134 119 H146 L145 125 L140 132 L136 128 Z"/>
+      </g>
+      <path class="fh-line" opacity=".9" filter="url(#critter-fh-glow)" d="M81 118 H159 Q165 118 162.5 124 C159 137 152 150 146 155 Q144.5 157 141 157 H99 Q95.5 157 94 155 C88 150 81 137 77.5 124 Q75 118 81 118 Z"/>
+    </g>
+    <g id="critter-mouth-closed" data-pivot="120 122" style="display:none">
+      <path class="fh-line" opacity=".74" filter="url(#critter-fh-glow)" d="M89 122 H151"/>
+    </g>
+  </g>
+
+  <g id="critter-eyes" data-pivot="120 99">
+    <g id="critter-eye-left" data-pivot="93 99">
+      <path class="fh-eye" filter="url(#critter-fh-glow)" d="M77 91 L79 89 L109 101 L102 109 L83 103 Z"/>
+    </g>
+    <g id="critter-eye-right" data-pivot="147 99">
+      <path class="fh-eye" filter="url(#critter-fh-glow)" d="M163 91 L161 89 L131 101 L138 109 L157 103 Z"/>
+    </g>
+  </g>
+
+  <g id="critter-hide-plates" data-pivot="120 101" style="display:none">
+    <path class="fh-plate" d="M20 70 L38 52 H202 L220 70 V102 H176 L165 93 H75 L64 102 H20 Z"/>
+    <path class="fh-plate-hi" opacity=".46" d="M25 72 L40 57 H200 L215 72 V95 H178 L167 86 H73 L62 95 H25 Z"/>
+    <path class="fh-line" opacity=".32" filter="url(#critter-fh-glow)" d="M20 70 L38 52 H202 L220 70 V102 H176 L165 93 H75 L64 102 H20 Z"/>
+    <path class="fh-mouth" d="M38 83 H42 L44 86 L42 89 H38 L36 86 Z M198 83 H202 L204 86 L202 89 H198 L196 86 Z"/>
+    <path class="fh-plate" d="M20 100 H64 L75 108 H165 L176 100 H220 V157 L201 176 H39 L20 157 Z"/>
+    <path class="fh-plate-hi" opacity=".46" d="M25 106 H62 L73 114 H167 L178 106 H215 V155 L199 171 H41 L25 155 Z"/>
+    <path class="fh-line" opacity=".32" filter="url(#critter-fh-glow)" d="M20 100 H64 L75 108 H165 L176 100 H220 V157 L201 176 H39 L20 157 Z"/>
+    <path class="fh-mouth" d="M38 115 H42 L44 118 L42 121 H38 L36 118 Z M198 115 H202 L204 118 L202 121 H198 L196 118 Z"/>
+  </g>
+</svg>

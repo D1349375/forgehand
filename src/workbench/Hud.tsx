@@ -21,6 +21,8 @@ export interface HudProps {
   tryOn: { label: string; pressed: boolean; disabled: boolean; onToggle: () => void };
   handsOn: boolean;
   onHands: () => void;
+  /** 專注: focus mode on or off by hand (requirement 14 b); the next automatic edge overrides it. */
+  focus: { pressed: boolean; onToggle: () => void };
   cameraHidden: boolean;
   onHideVideo: () => void;
   contrast: boolean;
@@ -70,6 +72,7 @@ export function Hud(props: HudProps) {
         {props.cameraTone}
         <button className={`button ${props.tryOn.pressed ? 'active' : ''}`} type="button" aria-pressed={props.tryOn.pressed} disabled={props.tryOn.disabled} onClick={props.tryOn.onToggle}>{props.tryOn.label}</button>
         {props.camera === 'on' && <button className={`button ${props.handsOn ? 'active' : ''}`} type="button" aria-pressed={props.handsOn} onClick={props.onHands}>{text.hands}</button>}
+        <button className={`button ${props.focus.pressed ? 'active' : ''}`} type="button" aria-pressed={props.focus.pressed} onClick={props.focus.onToggle}>{text.focus}</button>
         {props.camera === 'on' && <button className={`button ${props.cameraHidden ? 'active' : ''}`} type="button" aria-pressed={props.cameraHidden} onClick={props.onHideVideo}>{text.hideVideo}</button>}
         <label className="contrast-toggle"><input type="checkbox" checked={props.contrast} onChange={event => props.onContrast(event.target.checked)} />{text.contrast}</label>
       </div>

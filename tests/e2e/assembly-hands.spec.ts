@@ -3,6 +3,7 @@ import { alignTransform } from '../../shared/contact';
 import type { Joint } from '../../shared/joint';
 import { demoPair, side } from '../fixtures/joint-workspace';
 import { fakeHandsLog, hideHand, installFakeHands, handsUrl, palmOffset, showHands, type FakeHand } from './fake-hands';
+import { openPanel } from './workbench-helpers';
 
 // The two-fist join (assembly-joints Task 6) and the join with two pinches (hand-manipulation Task 11), end to end with the scripted hand worker of fake-hands.ts: two demo objects, a fist on each,
 // the second one brought to the first until the faces snap, then released. The scene, the raycasts and the workspace are real; no model
@@ -92,6 +93,14 @@ async function setUp(page: Page) {
   const carry = { x: (onA.x - apart.x) / GAIN, y: (onA.y - apart.y) / GAIN };
   const rows = await objectRows(page);
   await page.getByRole('button', { name: '開啟攝影機', exact: true }).click();
+  // Hand control enters focus mode with the camera (workbench-ui 14 b, which puts the open panels away): the test presses 專注 off
+  // and opens the panels it reads again by their toggles.
+  const focus = page.getByRole('button', { name: '專注', exact: true });
+  await expect(focus).toHaveAttribute('aria-pressed', 'true');
+  await focus.click();
+  await expect(focus).toHaveAttribute('aria-pressed', 'false');
+  await openPanel(page, '物件');
+  await openPanel(page, '手勢除錯');
   await framesAbove(page, 0);
   const offset = await palmOffset(page);
   const pa = await pointOnObject(page, ids.a);

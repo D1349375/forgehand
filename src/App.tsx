@@ -58,6 +58,8 @@ import { CLOSE_LABELS, DOCK_TEXT, HUD_TEXT, PANEL_TITLES } from './i18n/workbenc
 import { CreatePanel } from './workbench/CreatePanel';
 import { DetailsPanel } from './workbench/DetailsPanel';
 import { DockPanel } from './workbench/DockPanel';
+import { Critter } from './workbench/Critter';
+import { parseCritterIdle, useCritterState, useIdlePop } from './workbench/critter-state';
 import { zoneRectsFromDom } from './workbench/dom-zones';
 import { Hud, type HudToggle } from './workbench/Hud';
 import { useHudHeight, useNarrow } from './workbench/use-layout';
@@ -79,7 +81,7 @@ import { useWorkspace } from './workspace/useWorkspace';
 /** The panel context of a page that has just loaded: an empty workspace, so 生成與修改 starts open. */
 const NO_PANEL_CONTEXT: PanelContext = {
   objectCount: 0, selectionCount: 0, jointIds: [], openJointId: null, mouseJoin: false, attention: false,
-  handDebug: false, agentRunning: false, agentAnswer: null, tryOn: false,
+  handDebug: false, agentRunning: false, agentAnswer: null, tryOn: false, focus: false,
 };
 type ServiceStatus = { configured: boolean; provider: string; model: string; reason?: string };
 const providerLabel = (provider?: string) => provider === 'codex' ? 'Codex CLI' : provider === 'claude' ? 'Claude Code CLI' : 'OpenAI API';
@@ -250,6 +252,15 @@ export default function App() {
   const [panels, dispatchPanels] = useReducer(panelStep, null, () => initialPanels(NO_PANEL_CONTEXT));
   /** A press on a panel's toggle asks its heading to take the focus once, when the panel appears. */
   const [focusId, setFocusId] = useState<PanelId | null>(null);
+  /** Focus mode (requirement 14 b): on by hand with 專注, and by itself when hand control or 試戴 turns on; off by itself when both are off. */
+  const [focusOn, setFocusOn] = useState(false);
+  const focusPrev = useRef({ hand: handControlOn, tryOn: tryingOn });
+  useEffect(() => {
+    const before = focusPrev.current;
+    focusPrev.current = { hand: handControlOn, tryOn: tryingOn };
+    if ((!before.hand && handControlOn) || (!before.tryOn && tryingOn)) setFocusOn(true);
+    else if ((before.hand || before.tryOn) && !handControlOn && !tryingOn) setFocusOn(false);
+  }, [handControlOn, tryingOn]);
   const narrow = useNarrow();
   useHudHeight();
   // The little moments (decision 11): the object and joint counts and the hand status decide which line the status bar shows.
@@ -729,7 +740,7 @@ export default function App() {
   const panelContext: PanelContext = {
     objectCount: workspace.objects.length, selectionCount: selected.length, jointIds: workspace.joints.map(joint => joint.id), openJointId: cardJointId,
     mouseJoin: mouseJoin.step !== 'off', attention: Boolean(error || clarify || conflict || pending), handDebug: handControlOn && handDebug,
-    agentRunning: agent.status === 'running', agentAnswer: agent.reply ?? agent.error ?? null, tryOn: tryingOn,
+    agentRunning: agent.status === 'running', agentAnswer: agent.reply ?? agent.error ?? null, tryOn: tryingOn, focus: focusOn,
   };
   const lastPanelContext = useRef(panelContext);
   const panelContextKey = JSON.stringify(panelContext);
@@ -737,6 +748,8 @@ export default function App() {
     const previous = lastPanelContext.current;
     lastPanelContext.current = panelContext;
     if (JSON.stringify(previous) !== panelContextKey) dispatchPanels({ type: 'context', prev: previous, next: panelContext });
+    // The focus edge puts the export dialog away too: it is a dock panel, and the panel model does not hold it (requirement 14 b).
+    if (!previous.focus && panelContext.focus) setExportRequest(null);
   }, [panelContextKey]);
 
   /** A press on a toggle (the HUD, the hand's pinch tap later). Opening asks the heading for the focus; closing 接合 ends a mouse join (R21). */
@@ -929,6 +942,11 @@ export default function App() {
     : moments.tone === 'snap' ? <SnapLine lang={lang} />
     : moments.tone === 'arrival' ? <ArrivalLine lang={lang} />
     : moments.tone === 'found' ? <CameraLine lang={lang} kind="found" /> : null;
+  // The mascot (decision 15): its pose from the work, the camera, the moments, the worn fit and the idle startle.
+  const [fitState, setFitState] = useState<string | null>(null);
+  const [critterIdleMs] = useState(() => parseCritterIdle(window.location.search));
+  const idlePop = useIdlePop({ blocked: working || mouseJoin.step !== 'off', handState: handControlOn ? handControl.status.state : null, idleMs: critterIdleMs });
+  const critter = useCritterState({ working, cameraStarting: camera === 'starting', tone: moments.tone, fit: tryOnActive ? fitState : null, idlePop });
   const framingArea = () => {
     const free = freeArea(zoneRectsFromDom());
     return { left: free.left, top: free.top, width: rectWidth(free), height: rectHeight(free) };
@@ -987,11 +1005,11 @@ export default function App() {
     fit: tryingOn && <DockPanel key="fit" keepMounted open={panels.open.has('fit')} {...dockProps('fit')}>
       <FitSession store={fitStore} bodyFit={bodyFit} workspace={workspace} wornId={wornId} onWornChange={wearObject} armStatus={armTracking.status}
         cameraOn={camera === 'on'} pictureSide={armTracking.side} mirrored={mirrored} source={tracking.source} sample={armTracking.sample} videoRef={videoRef}
-        badge={adjustBadge} bodyView={bodyView} debug={fitDebug} onClose={toggleTryOn} />
+        badge={adjustBadge} bodyView={bodyView} debug={fitDebug} onClose={toggleTryOn} onFitState={setFitState} />
     </DockPanel>,
   };
 
-  return <div className="workbench" data-layout={narrow ? 'narrow' : 'wide'} data-tray={active ? 'true' : 'false'}>
+  return <div className="workbench" data-layout={narrow ? 'narrow' : 'wide'} data-tray={active ? 'true' : 'false'} data-focus={focusOn ? 'true' : 'false'}>
     <div className={`viewport ${contrast ? 'high-contrast' : ''}`} data-testid="viewport">
       <video ref={videoRef} muted playsInline autoPlay className={`camera-video ${camera === 'on' && !cameraHidden ? 'visible' : ''} ${mirrored ? 'mirrored' : ''}`} data-mirrored={mirrored} data-image-hidden={cameraHidden} aria-label="即時攝影機背景" />
       <div className="viewport-shade" />
@@ -1026,7 +1044,7 @@ export default function App() {
       toggles={toggles} onToggle={togglePanel} languageSlot={<LanguageSwitch disabled={false} disabledReason="" />}
       camera={camera} onCamera={() => camera === 'off' ? void startCamera() : stopCamera()}
       tryOn={{ label: FIT_UI[lang].panel.toggle, pressed: tryingOn, disabled: (camera === 'starting' && !tryingOn) || agentActive, onToggle: toggleTryOn }}
-      handsOn={handsOn} onHands={() => setHandsOn(on => !on)} cameraHidden={cameraHidden} onHideVideo={() => setCameraHidden(hidden => !hidden)}
+      handsOn={handsOn} onHands={() => setHandsOn(on => !on)} focus={{ pressed: focusOn, onToggle: () => setFocusOn(on => !on) }} cameraHidden={cameraHidden} onHideVideo={() => setCameraHidden(hidden => !hidden)}
       contrast={contrast} onContrast={setContrast}
       canUndo={store.canUndo} canRedo={store.canRedo} onUndo={undo} onRedo={redo} agentActive={agentActive}
       hasActive={Boolean(active)} onZoomOut={() => sceneRef.current?.zoomOut()} onZoomIn={() => sceneRef.current?.zoomIn()} onResetView={() => sceneRef.current?.reset()}
@@ -1034,7 +1052,7 @@ export default function App() {
       exportOpen={exportRequest !== null} exportDisabled={workspace.objects.length === 0} onExport={() => setExportRequest({ scope: 'workspace', objectId: null })}
       demo={{ show: !showStart, kind: demoKind, onKind: setDemoKind, onLoad: loadDemo, disabled: demoDisabled }} />
     <div className="docks">
-      <aside className="dock dock-left" data-panel="agent" data-expanded={panels.agentExpanded}>
+      <aside className="dock dock-left" data-panel="agent" data-expanded={panels.agentExpanded} style={focusOn && !panels.agentExpanded ? { display: 'none' } : undefined}>
         <AgentPanel agent={agent} disabled={Boolean(busy)} expanded={panels.agentExpanded} onToggle={() => dispatchPanels({ type: 'agent', expanded: !panels.agentExpanded })} />
       </aside>
       <aside className="dock dock-right" aria-label={DOCK_TEXT[lang].rightLabel}>
@@ -1043,7 +1061,8 @@ export default function App() {
     </div>
     <StatusBar lang={lang} message={message} busy={busy} elapsed={elapsed} onCancelRequest={() => { invalidateRequest(); setMessage('已取消等待，目前模型仍可操作。'); }}
       hand={handLine} tryOn={tryOnLine} cameraError={cameraError} renderError={renderError} tone={tone} cameraErrorTone={cameraError ? <CameraErrorLine lang={lang} /> : null} />
-    {active && <PartList lang={lang} parts={active.model.parts} selectedIds={selected} agentActive={agentActive} onPick={(partId, additive) => pick(active.id, partId, additive)} />}
+    <Critter state={critter} />
+    {active && !focusOn && <PartList lang={lang} parts={active.model.parts} selectedIds={selected} agentActive={agentActive} onPick={(partId, additive) => pick(active.id, partId, additive)} />}
     {handControlOn && handDebug && panels.open.has('hand-debug') && <DockPanel floating ownHeading={false} {...dockProps('hand-debug')}>
       <HandDebugPanel source={tracking.source} debug={handControl.debug} minFps={minFps} lossMs={lossMs} />
     </DockPanel>}

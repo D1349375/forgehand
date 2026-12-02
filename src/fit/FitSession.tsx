@@ -18,7 +18,7 @@ import type { BodyView } from './wear-view';
  * again for a placement drag or a recompute of the fit: the worn object goes to the scene through the mutable `bodyView` (the scene
  * reads it on every frame), and the panel reads the store itself. `workbench-ui` can mount it in its panel slot unchanged.
  */
-export function FitSession({ store, bodyFit, workspace, wornId, onWornChange, armStatus, cameraOn, pictureSide, mirrored, source, sample, videoRef, badge, bodyView, debug, onClose }: {
+export function FitSession({ store, bodyFit, workspace, wornId, onWornChange, armStatus, cameraOn, pictureSide, mirrored, source, sample, videoRef, badge, bodyView, debug, onClose, onFitState }: {
   store: FitStore;
   bodyFit: BodyFitApi;
   workspace: Workspace;
@@ -38,9 +38,13 @@ export function FitSession({ store, bodyFit, workspace, wornId, onWornChange, ar
   bodyView: BodyView;
   debug: FitDebugMode;
   onClose: () => void;
+  /** The state of the worn fit (`summary.state`), or null while nothing is worn. The page uses it for the mascot's pose. */
+  onFitState?: (state: string | null) => void;
 }) {
   const { lang } = useLang();
   const wearing = useWearing({ workspace, wornId, store, pictureSide, mirrored, enabled: cameraOn, source, sample, videoRef, badge, lang });
+  const fitState = wearing.summary?.state ?? null;
+  useEffect(() => { onFitState?.(fitState); }, [fitState, onFitState]);
   useEffect(() => {
     bodyView.worn = wearing.worn;
     return () => { bodyView.worn = null; };

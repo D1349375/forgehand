@@ -23,6 +23,8 @@ Rules for every item, whichever way it is started:
   - Full instructions: the "Task 2" section below.
 - [x] 3. The full-screen workbench: HUD, docks, status bar and panel model
   - Full instructions: the "Task 3" section below.
+- [x] 3a. Focus mode, a shorter part list and the mascot
+  - Full instructions: the "Task 3a" section below.
 - [ ] 4. The parts tray with the mouse and keyboard
   - Full instructions: the "Task 4" section below.
 - [ ] 5. The parts tray by hand, and pinch taps on the HUD
@@ -176,6 +178,16 @@ The camera video and the scene fill the window; the HUD and the status bar stay 
 - User-facing strings are Traditional Chinese; code, comments and reports are English.
 
 **Requirements:** 1–16, 18 (panel model), 19–25, 78 (layout rows), 79, 81, 82, 83 (pixel ratio), 84, 85 (layout), 86, 89.
+
+---
+
+## Task 3a — Focus mode, a shorter part list and the mascot (follow-up of the Task 3 review)
+
+`[x]`
+
+Requirement items 14 and 15 of the 2026-12-01 review. Focus mode (專注 in the HUD, and automatic with 手勢 or 試戴) puts the panels, the part list and the agent dock away, so the hands and the view stay clear. The bottom part list is about half its height, with larger names and no id line. A mascot character (art drawn with Codex) hides at the right edge, peeks, works, pops out on arrival, snap or after an idle time, and is worried or happy with the fit. Reduced motion stops all animation.
+
+Files: `src/workbench/panels.ts` (focus edges), `src/workbench/critter-state.ts` (pose picker, pop timer, idle startle, `?critter-idle`), `src/workbench/Critter.tsx`, `src/workbench/critter.css`, `src/workbench/critter/critter.svg`; the rest in `App.tsx`, `Hud.tsx`, `FitSession.tsx` (one optional prop) and `styles.css` (the tray rules and `--tray-h`).
 
 ---
 

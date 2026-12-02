@@ -260,3 +260,117 @@ test('the little moments: the start line, the arrival tag and the camera line, w
   await expect(page.locator('.moment-arrival-glow')).toBeHidden();
   await expect(page.locator('.moment-arrival-tag')).toHaveCount(0, { timeout: 10_000 });
 });
+
+// Task 3a (requirements 14 and 15): focus mode, the shorter part list and the mascot.
+const critter = (page: Page) => page.locator('.critter');
+const focusButton = (page: Page) => page.getByRole('button', { name: '專注', exact: true });
+
+test('專注 hides the part list and puts the open panels away, a part picked in the scene opens nothing, and the second press shows the list again', async ({ page }) => {
+  await loadDemo(page);
+  await openPanel(page, '物件');
+  await expect(page.getByRole('list', { name: '零件清單' })).toBeVisible();
+  await expect(focusButton(page)).toHaveAttribute('aria-pressed', 'false');
+  await focusButton(page).click();
+  await expect(focusButton(page)).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.workbench')).toHaveAttribute('data-focus', 'true');
+  await expect(page.getByRole('list', { name: '零件清單' })).toHaveCount(0);
+  await expect(panel(page, 'objects')).toHaveCount(0);
+  await expect(toggle(page, '物件')).toHaveAttribute('aria-expanded', 'false');
+  // A part picked in the scene selects it, and 零件 stays closed.
+  const part = demoModel.parts[0]!;
+  const point = await page.evaluate(id => window.__forgehandScene?.projectPart(id), part.id);
+  expect(point).toBeTruthy();
+  await page.mouse.click(point!.x, point!.y);
+  // The point lies on the housing's projection; a part in front of it may take the click, so any picked part counts.
+  await expect(canvas(page)).not.toHaveAttribute('data-selected-ids', '');
+  await expect(panel(page, 'part')).toHaveCount(0);
+  await expect(toggle(page, '零件')).toHaveAttribute('aria-expanded', 'false');
+  // The agent dock is put away too, and its own toggle still expands it.
+  await expect(page.locator('.dock-left')).toBeHidden();
+  await toggle(page, '代理').click();
+  await expect(page.locator('.dock-left')).toBeVisible();
+  await toggle(page, '代理').click();
+  await expect(page.locator('.dock-left')).toBeHidden();
+  // The second press leaves focus, and the part list comes back with the selection.
+  await focusButton(page).click();
+  await expect(focusButton(page)).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('.workbench')).toHaveAttribute('data-focus', 'false');
+  await expect(page.getByRole('list', { name: '零件清單' })).toBeVisible();
+});
+
+test('turning 手勢 on with the camera on enters focus by itself, and leaving focus by hand holds until the next edge', async ({ page }) => {
+  await loadDemo(page);
+  await page.getByRole('button', { name: '開啟攝影機', exact: true }).click();
+  // Hand control is on as soon as the camera is on, so the edge comes with the camera.
+  await expect(page.locator('.workbench')).toHaveAttribute('data-focus', 'true');
+  const hands = page.getByRole('button', { name: '手勢', exact: true });
+  await expect(hands).toHaveAttribute('aria-pressed', 'true');
+  await focusButton(page).click();
+  await expect(page.locator('.workbench')).toHaveAttribute('data-focus', 'false');
+  await hands.click();
+  await expect(hands).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('.workbench')).toHaveAttribute('data-focus', 'false');
+  await hands.click();
+  await expect(hands).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.workbench')).toHaveAttribute('data-focus', 'true');
+});
+
+test('the part list is a thin row of large names, with the id line out of sight', async ({ page }) => {
+  await loadDemo(page);
+  const tray = (await page.locator('.parts-tray').boundingBox())!;
+  expect(tray.height).toBeGreaterThanOrEqual(56);
+  expect(tray.height).toBeLessThanOrEqual(64);
+  const name = page.getByRole('list', { name: '零件清單' }).getByRole('button').first();
+  await expect(name.locator('small')).toBeHidden();
+  expect(await name.evaluate(element => getComputedStyle(element).fontSize)).toBe('15px');
+});
+
+test('the mascot lurks on the empty page, pops or turns happy after the demo arrives', async ({ page }) => {
+  await page.goto('/');
+  await expect(critter(page)).toHaveAttribute('data-critter-state', 'lurking');
+  await demoButtons(page).click();
+  await expect(canvas(page)).toHaveAttribute('data-model-name', demoModel.name);
+  await expect(critter(page)).toHaveAttribute('data-critter-state', /^(pop|happy)$/);
+  // The pop ends on its own: after it the mascot is happy, the arrival moment's end state.
+  await expect(critter(page)).toHaveAttribute('data-critter-state', 'happy', { timeout: 5_000 });
+});
+
+test('the mascot pops once after the idle time with no activity, then lurks again', async ({ page }) => {
+  await page.goto('/?critter-idle=1500');
+  await page.waitForFunction(() => document.querySelector('.critter')?.getAttribute('data-critter-state') === 'pop', undefined, { polling: 50, timeout: 15_000 });
+  await expect(critter(page)).toHaveAttribute('data-critter-state', 'lurking', { timeout: 5_000 });
+  // The timer starts again only with new activity, so no second startle comes by itself.
+  await page.waitForTimeout(2_500);
+  await expect(critter(page)).toHaveAttribute('data-critter-state', 'lurking');
+});
+
+test('under reduced motion the mascot has no animation at all, and its poses stay in place', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/?critter-idle=1500');
+  await expect(critter(page)).toHaveAttribute('data-critter-state', 'lurking');
+  for (const selector of ['.critter', '.critter #critter-eye-left', '.critter #critter-eye-right', '.critter #critter-hide-plates']) {
+    expect(await page.locator(selector).evaluate(element => getComputedStyle(element).animationName), selector).toBe('none');
+  }
+  // The pop pose holds without motion: the claws are open where the pose puts them.
+  await page.waitForFunction(() => document.querySelector('.critter')?.getAttribute('data-critter-state') === 'pop', undefined, { polling: 50, timeout: 15_000 });
+  const claw = page.locator('.critter #critter-claw-left-upper');
+  expect(await claw.evaluate(element => getComputedStyle(element).transform)).not.toBe('none');
+  expect(await critter(page).evaluate(element => getComputedStyle(element).animationName)).toBe('none');
+});
+
+test('screenshots: the demo in focus mode with the part list hidden, and the mascot in its pop pose', async ({ page }, testInfo) => {
+  await loadDemo(page);
+  await focusButton(page).click();
+  await expect(page.locator('.workbench')).toHaveAttribute('data-focus', 'true');
+  await page.waitForTimeout(900);
+  mkdirSync('artifacts/local', { recursive: true });
+  const focus = await page.screenshot({ path: 'artifacts/local/workbench-3a-focus-demo.png' });
+  await testInfo.attach('demo in focus mode', { body: focus, contentType: 'image/png' });
+  // The pop lasts 900 ms, so the mascot is photographed right after the state changes; the state is checked again after the capture.
+  await page.goto('/?critter-idle=1000');
+  await page.waitForFunction(() => document.querySelector('.critter')?.getAttribute('data-critter-state') === 'pop', undefined, { polling: 20, timeout: 15_000 });
+  // An element screenshot waits until the element stops moving, which is too late for the pop, so a fixed clip of the corner is taken.
+  const pop = await page.screenshot({ path: 'artifacts/local/workbench-3a-critter-pop.png', clip: { x: 1200, y: 760, width: 240, height: 240 } });
+  await testInfo.attach('mascot in the pop pose', { body: pop, contentType: 'image/png' });
+  await expect(critter(page)).toHaveAttribute('data-critter-state', 'pop');
+});

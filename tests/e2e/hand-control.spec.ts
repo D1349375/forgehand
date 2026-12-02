@@ -3,6 +3,7 @@ import { serializeSseEvent, type StateChange, type ToolResult } from '../../shar
 import { demoModel } from '../../shared/demo';
 import type { ModelSpec } from '../../shared/model';
 import { fakeHandsLog, hideHand, installFakeHands, palmOffset, showHand, showHands, handsUrl, type FakeHand } from './fake-hands';
+import { openPanel } from './workbench-helpers';
 
 // Hand control is tested against a scripted worker (fake-hands.ts); the camera
 // stream, the capture loop and the app are real.
@@ -15,7 +16,21 @@ test.beforeEach(async ({ context, page }) => {
   await page.goto(handsUrl());
 });
 
-const openCamera = (page: Page) => page.getByRole('button', { name: '開啟攝影機', exact: true }).click();
+/**
+ * Turns the camera on. Hand control enters focus mode with it (workbench-ui 14 b). The test presses 專注 off so the panels
+ * behave as before, and opens the hand debug panel by its toggle where the URL has `?hands=debug`.
+ */
+async function openCamera(page: Page) {
+  await page.getByRole('button', { name: '開啟攝影機', exact: true }).click();
+  await leaveFocus(page);
+  if (await page.getByRole('button', { name: '手勢除錯', exact: true }).count()) await openPanel(page, '手勢除錯');
+}
+async function leaveFocus(page: Page) {
+  const focus = page.getByRole('button', { name: '專注', exact: true });
+  await expect(page.locator('.workbench')).toHaveAttribute('data-focus', 'true');
+  await focus.click();
+  await expect(focus).toHaveAttribute('aria-pressed', 'false');
+}
 const handsButton = (page: Page) => page.getByRole('button', { name: '手勢', exact: true });
 
 async function frames(page: Page) {
@@ -234,6 +249,8 @@ test.describe('T3 both hands, the hidden camera image and the status line', () =
     await page.route('**/api/agent', route => route.fulfill({ status: 200, contentType: 'text/event-stream', body }));
   }
   async function askAgent(page: Page, instruction: string, reply: string) {
+    // Hand control puts the agent dock away in focus mode (workbench-ui 14 b); the agent's own toggle opens it.
+    await openPanel(page, '代理');
     await page.getByLabel('任務指示', { exact: true }).fill(instruction);
     await page.getByRole('button', { name: /^執行/ }).click();
     await expect(page.getByTestId('agent-reply')).toContainText(reply);
@@ -501,6 +518,7 @@ test.describe('T5 pinch-move, orbit and the rest of the P0 core', () => {
       } });
     });
     await demoAndCamera(page);
+    await openPanel(page, '生成與修改');
     await page.getByRole('tab', { name: '生成新物件', exact: true }).click();
     await page.getByLabel('物件描述', { exact: true }).fill('再做一個物件');
     await page.getByRole('button', { name: '生成 3D 草案', exact: true }).click();
@@ -626,6 +644,7 @@ test.describe('T5 pinch-move, orbit and the rest of the P0 core', () => {
       await page.getByRole('button', { name: '收回爆炸圖', exact: true }).click();
       await expect(sceneCanvas(page)).toHaveAttribute('data-explode', '0.000');
       await expect(page.locator('[data-testid="hand-status"][data-state="exploded"]')).toHaveCount(0);
+      await openPanel(page, '代理');
       await page.getByLabel('任務指示', { exact: true }).fill('把電池改成橘色');
       await page.getByRole('button', { name: /^執行/ }).click();
       await expect(handStatus(page)).toHaveAttribute('data-state', 'agent');
@@ -950,6 +969,7 @@ test.describe('T7 fist to hold, move and explode an object', () => {
     });
     await demoAndCamera(page);
     const offset = await palmOffset(page);
+    await openPanel(page, '生成與修改');
     await page.getByRole('tab', { name: '生成新物件', exact: true }).click();
     await page.getByLabel('物件描述', { exact: true }).fill('再做一個物件');
     await page.getByRole('button', { name: '生成 3D 草案', exact: true }).click();

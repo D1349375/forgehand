@@ -28,6 +28,8 @@ export interface PanelContext {
   agentAnswer: string | null;
   /** Body fit: 試戴 is on. */
   tryOn: boolean;
+  /** Focus mode (requirement 14 b): on by hand, or by itself when hand control or 試戴 turns on. */
+  focus: boolean;
 }
 
 export interface PanelState {
@@ -59,28 +61,38 @@ export function panelTriggers(prev: PanelContext, next: PanelContext): PanelTrig
   const close: PanelId[] = [];
   const objectsEdge = prev.objectCount < 2 && next.objectCount >= 2;
   const emptied = prev.objectCount > 0 && next.objectCount === 0;
+  const attentionEdge = !prev.attention && next.attention;
+  const tryOnEdge = !prev.tryOn && next.tryOn;
 
-  // 生成與修改: the workspace becomes empty; a request ends with something to answer.
-  if (emptied || (!prev.attention && next.attention)) open.push('create');
-  // 零件: the selection goes from empty to non-empty, and closes when it becomes empty.
-  if (prev.selectionCount === 0 && next.selectionCount > 0) open.push('part');
+  if (next.focus) {
+    // Focus mode (requirement 14 b): a request that needs an answer and 試戴 still open their panels; nothing else opens by itself.
+    if (attentionEdge) open.push('create');
+    if (tryOnEdge) open.push('fit');
+  } else {
+    // 生成與修改: the workspace becomes empty; a request ends with something to answer.
+    if (emptied || attentionEdge) open.push('create');
+    // 零件: the selection goes from empty to non-empty.
+    if (prev.selectionCount === 0 && next.selectionCount > 0) open.push('part');
+    // 物件: two or more objects.
+    if (objectsEdge) open.push('objects');
+    // 接合: two or more objects, a new joint, a joint card opened or changed, a mouse join started.
+    const newJoint = next.jointIds.some(id => !prev.jointIds.includes(id));
+    const cardOpened = next.openJointId !== null && next.openJointId !== prev.openJointId;
+    if (objectsEdge || newJoint || cardOpened || (!prev.mouseJoin && next.mouseJoin)) open.push('joints');
+    // 手勢除錯: opens with hand control and ?hands=debug.
+    if (!prev.handDebug && next.handDebug) open.push('hand-debug');
+    // 試戴量測 (body-fit): opens with 試戴.
+    if (tryOnEdge) open.push('fit');
+  }
+  // Closing edges apply in every mode: they only put a panel away.
+  // 零件 closes when the selection becomes empty.
   if (prev.selectionCount > 0 && next.selectionCount === 0) close.push('part');
-  // 物件: two or more objects; closes with an empty workspace.
-  if (objectsEdge) open.push('objects');
-  if (emptied) close.push('objects');
-  // 接合: two or more objects, a new joint, a joint card opened or changed, a mouse join started; closes with an empty workspace.
-  const newJoint = next.jointIds.some(id => !prev.jointIds.includes(id));
-  const cardOpened = next.openJointId !== null && next.openJointId !== prev.openJointId;
-  if (objectsEdge || newJoint || cardOpened || (!prev.mouseJoin && next.mouseJoin)) open.push('joints');
-  if (emptied) close.push('joints');
-  // 手勢除錯: follows hand control with ?hands=debug.
-  if (!prev.handDebug && next.handDebug) open.push('hand-debug');
+  // 物件 and 接合 close when the workspace becomes empty.
+  if (emptied) close.push('objects', 'joints');
   if (prev.handDebug && !next.handDebug) close.push('hand-debug');
-  // 試戴量測 (body-fit): follows 試戴.
-  if (!prev.tryOn && next.tryOn) open.push('fit');
   if (prev.tryOn && !next.tryOn) close.push('fit');
 
-  const expandAgent = (!prev.agentRunning && next.agentRunning) || (next.agentAnswer !== null && next.agentAnswer !== prev.agentAnswer);
+  const expandAgent = !next.focus && ((!prev.agentRunning && next.agentRunning) || (next.agentAnswer !== null && next.agentAnswer !== prev.agentAnswer));
   return { open, close, expandAgent };
 }
 
@@ -106,6 +118,11 @@ export function panelStep(state: PanelState, event: PanelEvent): PanelState {
     case 'context': {
       const triggers = panelTriggers(event.prev, event.next);
       let next = state;
+      // The focus edge puts every panel away except 試戴量測, and collapses the agent panel (requirement 14 b).
+      if (!event.prev.focus && event.next.focus) {
+        for (const id of STATE_PANELS) if (id !== 'fit') next = withPanel(next, id, false);
+        if (next.agentExpanded) next = { ...next, agentExpanded: false };
+      }
       for (const id of triggers.close) next = withPanel(next, id, false);
       for (const id of triggers.open) next = withPanel(next, id, true);
       if (triggers.expandAgent && !next.agentExpanded) next = { ...next, agentExpanded: true };

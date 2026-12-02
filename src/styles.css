@@ -1398,7 +1398,7 @@ label.fit-field {
   --hud-h:104px;
   --dock-right-w:365px;
   --dock-left-w:340px;
-  --tray-h:112px;
+  --tray-h:64px;
   --tray-gap:24px;
   --panel-alpha:.92;
 }
@@ -1779,7 +1779,12 @@ html,body {
 }
 .parts-tray .part-picker button {
   height:100%;
-  align-items:flex-start
+  align-items:center;
+  padding:0 14px;
+  font-size:15px
+}
+.parts-tray .part-picker small {
+  display:none
 }
 /* The empty workspace's message, centred between the HUD and the bottom zone. */
 .start-message {

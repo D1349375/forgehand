@@ -3,7 +3,7 @@ import { DOCK_ORDER, initialPanels, panelStep, panelTriggers, type PanelContext,
 
 const context = (patch: Partial<PanelContext> = {}): PanelContext => ({
   objectCount: 1, selectionCount: 0, jointIds: [], openJointId: null, mouseJoin: false, attention: false,
-  handDebug: false, agentRunning: false, agentAnswer: null, tryOn: false, ...patch,
+  handDebug: false, agentRunning: false, agentAnswer: null, tryOn: false, focus: false, ...patch,
 });
 const state = (...open: PanelId[]): PanelState => ({ open: new Set(open), agentExpanded: false });
 const opens = (prev: Partial<PanelContext>, next: Partial<PanelContext>) => panelTriggers(context(prev), context(next));
@@ -174,6 +174,63 @@ describe('panelStep', () => {
     const closed = panelStep(state('create'), { type: 'close', id: 'create' });
     const still = panelStep(closed, { type: 'context', prev: context({ attention: true }), next: context({ attention: true }) });
     expect(still).toBe(closed);
+  });
+});
+
+describe('focus mode (requirement 14 b)', () => {
+  const focused = (patch: Partial<PanelContext> = {}) => context({ focus: true, ...patch });
+  const focusOpens = (prev: Partial<PanelContext>, next: Partial<PanelContext>) => panelTriggers(focused(prev), focused(next));
+
+  it('in focus, a new selection, a second object, a new joint, a joint card and an agent run open nothing', () => {
+    const selection = focusOpens({ selectionCount: 0 }, { selectionCount: 1 });
+    expect(selection.open).not.toContain('part');
+    const second = focusOpens({ objectCount: 1 }, { objectCount: 2 });
+    expect(second.open).not.toContain('objects');
+    expect(second.open).not.toContain('joints');
+    expect(focusOpens({ jointIds: ['a'] }, { jointIds: ['a', 'b'] }).open).not.toContain('joints');
+    expect(focusOpens({ openJointId: null }, { openJointId: 'a' }).open).not.toContain('joints');
+    const run = focusOpens({ agentRunning: false }, { agentRunning: true });
+    expect(run.open).toEqual([]);
+    expect(run.expandAgent).toBe(false);
+    const answer = focusOpens({ agentAnswer: null }, { agentAnswer: 'done' });
+    expect(answer.expandAgent).toBe(false);
+    expect(focusOpens({ handDebug: false }, { handDebug: true }).open).not.toContain('hand-debug');
+  });
+
+  it('in focus, the attention edge still opens 生成與修改, and the 試戴 edge still opens 試戴量測', () => {
+    expect(focusOpens({ attention: false }, { attention: true }).open).toEqual(['create']);
+    expect(focusOpens({ tryOn: false }, { tryOn: true }).open).toEqual(['fit']);
+  });
+
+  it('in focus, an emptied workspace does not open 生成與修改 by itself, because it is no attention edge', () => {
+    expect(focusOpens({ objectCount: 1 }, { objectCount: 0 }).open).not.toContain('create');
+  });
+
+  it('the focus edge closes every open panel except 試戴量測, and collapses the agent panel', () => {
+    const open = state('create', 'part', 'objects', 'joints', 'printer', 'details', 'hand-debug', 'fit');
+    const expanded = { ...open, agentExpanded: true };
+    const next = panelStep(expanded, { type: 'context', prev: context({ focus: false }), next: focused() });
+    expect([...next.open]).toEqual(['fit']);
+    expect(next.agentExpanded).toBe(false);
+  });
+
+  it('the focus edge with a 試戴 edge keeps 試戴量測 open, and an attention edge at the same time opens 生成與修改', () => {
+    const next = panelStep(state('part'), { type: 'context', prev: context({ focus: false }), next: focused({ tryOn: true, attention: true }) });
+    expect(new Set(next.open)).toEqual(new Set(['fit', 'create']));
+  });
+
+  it('a toggle and an explicit open still work in focus', () => {
+    const inFocus = panelStep(state(), { type: 'context', prev: context(), next: focused() });
+    expect(panelStep(inFocus, { type: 'toggle', id: 'objects' }).open.has('objects')).toBe(true);
+    expect(panelStep(inFocus, { type: 'open', id: 'part' }).open.has('part')).toBe(true);
+    expect(panelStep(inFocus, { type: 'agent', expanded: true }).agentExpanded).toBe(true);
+  });
+
+  it('leaving focus reopens nothing: the panels stay closed until their own edges', () => {
+    const inFocus = panelStep(state('objects', 'fit'), { type: 'context', prev: context(), next: focused() });
+    const left = panelStep(inFocus, { type: 'context', prev: focused(), next: context() });
+    expect([...left.open]).toEqual(['fit']);
+    expect(left.agentExpanded).toBe(false);
   });
 });
 
