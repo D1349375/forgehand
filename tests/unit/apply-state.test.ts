@@ -144,6 +144,20 @@ describe('applyStateEvent', () => {
     expect(both.after.display.explode).toBe(0.5);
   });
 
+  it('bodyFit is returned as a session effect for wrist and off: no undo step, no workspace change, absent when null or missing', () => {
+    const ws = twoObjects();
+    const worn = applyStateEvent(change({ bodyFit: { anchor: 'wrist', objectId: 'a' } }), ws)!;
+    expect(worn.bodyFit).toEqual({ anchor: 'wrist', objectId: 'a' });
+    expect(worn.recordUndo).toBe(false);
+    expect(worn.after.objects).toEqual(ws.objects);
+    const off = applyStateEvent(change({ tryOn: false, bodyFit: { anchor: 'off', objectId: null } }), ws)!;
+    expect(off).toMatchObject({ tryOn: false, bodyFit: { anchor: 'off', objectId: null }, recordUndo: false });
+    expect(applyStateEvent(change(), ws)).not.toHaveProperty('bodyFit');
+    expect(applyStateEvent(change({ bodyFit: null }), ws)).not.toHaveProperty('bodyFit');
+    // A payload from before the field existed (no bodyFit key at all) still parses.
+    const old = { activeObjectId: null, object: null, selection: null, explode: null, tryOn: null };
+    expect(applyStateEvent(old, ws)).not.toHaveProperty('bodyFit');
+  });
   it('payloads without cameraHidden, or with null, still parse and set no cameraHidden effect', () => {
     const ws = twoObjects();
     expect(applyStateEvent(change(), ws)).not.toHaveProperty('cameraHidden');

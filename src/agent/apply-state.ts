@@ -18,6 +18,8 @@ export interface StateEffects {
   exportDialog?: ExportScope;
   /** Present only when the event hides (true) or shows (false) the camera image. Session state like `tryOn`: never an undo step. */
   cameraHidden?: boolean;
+  /** Present only when the event sets the body fit (`wrist`: wear this object; `off`: stop). Session state like `tryOn`: never an undo step. */
+  bodyFit?: { anchor: 'wrist' | 'off'; objectId: string | null };
 }
 
 /**
@@ -29,7 +31,7 @@ export interface StateEffects {
 export function applyStateEvent(payload: unknown, workspace: Workspace): StateEffects | null {
   const parsed = StateChangeSchema.safeParse(payload);
   if (!parsed.success) return null;
-  const { tryOn, exportDialog, cameraHidden, ...change } = parsed.data;
+  const { tryOn, exportDialog, cameraHidden, bodyFit, ...change } = parsed.data;
   try {
     const { before, after } = applyWorkspaceChange(workspace, change);
     const effects: StateEffects = { before, after, recordUndo: change.object !== null || (change.joint ?? null) !== null };
@@ -37,6 +39,7 @@ export function applyStateEvent(payload: unknown, workspace: Workspace): StateEf
     if (tryOn !== null) effects.tryOn = tryOn;
     if (exportDialog) effects.exportDialog = exportDialog;
     if (typeof cameraHidden === 'boolean') effects.cameraHidden = cameraHidden;
+    if (bodyFit) effects.bodyFit = { anchor: bodyFit.anchor, objectId: bodyFit.objectId };
     return effects;
   } catch (cause) {
     if (cause instanceof WorkspaceError) return null;

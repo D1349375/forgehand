@@ -140,10 +140,12 @@ export function innerSemiAxesMm(input: RingSizeInput): { across: number; face: n
  */
 export function clearArm(input: { across: number; face: number; arm: ArmProfile; placement: Placement; halfWidthMm: number }): { across: number; face: number } {
   const sections = armSection(input.arm, input.placement, sliceOffsets(input.halfWidthMm), GUARD_ANGLES_DEG);
+  // The ring's inner ellipse is turned by the same roll as the arm's (armSection), so the across semi-axis follows the arm's width axis.
+  const ringRotation = -toRad(input.placement.rollDeg);
   const pokes = (acrossMm: number, faceMm: number) => GUARD_ANGLES_DEG.some((theta, j) => sections.some(row => {
     const armMm = row[j];
     if (armMm === null || armMm === undefined) return false;
-    const ringMm = rayEllipse({ x: Math.cos(toRad(theta)), y: Math.sin(toRad(theta)) }, { x: 0, y: 0 }, faceMm, acrossMm, 0);
+    const ringMm = rayEllipse({ x: Math.cos(toRad(theta)), y: Math.sin(toRad(theta)) }, { x: 0, y: 0 }, faceMm, acrossMm, ringRotation);
     return ringMm === null || armMm > ringMm - GUARD_MARGIN_MM;
   }));
   let { across, face } = input;

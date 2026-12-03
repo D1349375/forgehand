@@ -245,12 +245,11 @@ describe('invariants of the resize (design 6.8)', () => {
 
   it('does the same for a ring that is turned a quarter and a wrist that is rolled a quarter', () => {
     checkProperty('after resizeRing with quarter turns: spare = clearance and no red angle', fc.property(
-      ringArb, wristArb, fc.double({ min: 1, max: 40, noNaN: true }), fc.integer({ min: 0, max: 3 }), fc.integer({ min: 0, max: 3 }), fc.constantFrom<1 | -1>(1, -1),
-      (ring, size, clearance, turn, quarter, sign) => {
+      ringArb, wristArb, fc.double({ min: 1, max: 40, noNaN: true }), fc.integer({ min: 0, max: 3 }), fc.constantFrom(0, 90, 180, -90), fc.constantFrom<1 | -1>(1, -1),
+      (ring, size, clearance, turn, rollDeg, sign) => {
         const thickness = size.width * size.ratio;
         const base = build(ring);
         const turned = { ...base, parts: base.parts.map(entry => ({ ...entry, rotation: ring.torus ? { x: 0, y: 0, z: turn * 90 } : { x: 0, y: turn * 90, z: 0 } })) };
-        const rollDeg = quarter * 90;
         const result = resizeRing({ model: turned, ringPartId: 'band', widthMm: size.width, thicknessMm: thickness, clearanceMm: clearance, rollDeg });
         const fit = fitOf(result.model, size.width, thickness, clearance, { slideMm: 0, tiltDeg: 0, rollDeg }, sign);
         return !result.roundedToCircle && Math.abs(fit.spareMm! - clearance) <= 0.3 && !fit.classes.includes('r') && fit.minGap.mm >= 0;
@@ -338,4 +337,30 @@ describe('resizeRing with the worn arm: no red angle on tapered wrists (decision
         return !['presses', 'mixed', 'cannot-pass'].includes(fit.state) && !fit.classes.includes('r');
       }), 100);
   });
+});
+describe('the arm guard turns with the roll (decision 37)', () => {
+  // A tapered arm, 58 x 40 mm at the band position, with a comfort clearance of 13 mm.
+  const wrist = () => wristMeasurement(58, 40, { taper: 0.12 });
+  const summaryOf = (model: ModelSpec, placement: Placement) => evaluateFit({
+    parts: model, choice: { kind: 'part', partId: 'band' }, wrist: wrist(), placement, closure: 'closed', clearanceMm: 13, sign: 1,
+  }).analysis.summary;
+  for (const tiltDeg of [0, 8]) {
+    it(`fits at roll 90, -90 and 180 with the spare of roll 0 (tilt ${tiltDeg} degrees)`, () => {
+      const sized = (rollDeg: number) => {
+        const placement: Placement = { slideMm: 0, tiltDeg, rollDeg };
+        const result = resizeRing({
+          model: tubeBand(), ringPartId: 'band', widthMm: 58, thicknessMm: 40, clearanceMm: 13, rollDeg, arm: armProfileOf(wrist()), placement,
+        });
+        return summaryOf(result.model, placement);
+      };
+      const base = sized(0);
+      expect(base.state).toBe('fits');
+      for (const rollDeg of [90, -90, 180]) {
+        const fit = sized(rollDeg);
+        expect(fit.state, `roll ${rollDeg}`).toBe('fits');
+        expect(fit.classes, `roll ${rollDeg}`).toBe('g'.repeat(72));
+        expect(Math.abs(fit.spareMm! - base.spareMm!), `roll ${rollDeg}`).toBeLessThan(1);
+      }
+    });
+  }
 });

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
-import type { AgentTurn } from '../../shared/agent';
+import type { AgentTurn, ToolResult } from '../../shared/agent';
 import type { ExportScope } from '../../shared/export-plan';
 import type { Lang } from '../../shared/i18n/lang';
 import { apiHeaders } from '../i18n/api';
@@ -17,6 +17,10 @@ export interface AgentRunOptions {
   /** Applies one state event's workspace change: an undo step when `recordUndo`, else a plain replace. */
   applyWorkspace(effects: StateEffects): void;
   setTryingOn(on: boolean): void;
+  /** Starts (`wrist`, with the object to wear) or stops (`off`) body fit the agent asked for (body-fit R64). */
+  setBodyFit?(change: NonNullable<StateEffects['bodyFit']>): void;
+  /** Called for every `result` event, so the page can keep a tool's detail (the latest `fit_to_body` card). */
+  onToolResult?(result: ToolResult): void;
   /** Hides (true) or shows (false) the camera image the agent asked for. The caller decides whether it applies. */
   setCameraHidden?(hidden: boolean): void;
   /** Opens the export dialog with the scope the agent chose. The agent never downloads; the user does. */
@@ -71,10 +75,12 @@ export function useAgentRun(options: AgentRunOptions) {
         workspace = effects.after;
         optionsRef.current.applyWorkspace(effects);
         if (effects.tryOn !== undefined) optionsRef.current.setTryingOn(effects.tryOn);
+        if (effects.bodyFit) optionsRef.current.setBodyFit?.(effects.bodyFit);
         if (effects.cameraHidden !== undefined) optionsRef.current.setCameraHidden?.(effects.cameraHidden);
         if (effects.exportDialog !== undefined) optionsRef.current.openExport?.(effects.exportDialog);
         return;
       }
+      if (event.type === 'result') optionsRef.current.onToolResult?.(event.result);
       if (event.type === 'final') optionsRef.current.pushTurn({ instruction: text, reply: event.reply });
       dispatch({ type: 'event', event });
     };

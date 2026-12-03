@@ -65,6 +65,19 @@ Objects in the workspace can be joined, so a design says how its parts are fixed
 - **Materials**: each object has a 材料 (PLA, PETG, ABS, TPU, nylon, resin, aluminium or steel). It decides which glue and which method the recommendation prefers. A part marked as an internal component is treated as a bought part and never gets holes.
 - **Printer profile**: 列印設定 holds the tolerances of your printer in millimetres (sliding and press fit per side, hole and depth compensation, extra clearance for PETG). The values are starting points. Print a tolerance test piece first, then adjust them; the holes, markers and checks follow at once. The profile is stored in your browser, not in the design.
 
+## Body fit
+Body fit lets you try a designed object on your real wrist before you print it. Press 試戴 (try on) and the object is drawn on your arm in the camera picture, with a panel that says how it fits. The first version covers the wrist only, with the demo 智慧手環 (smart bracelet) as the example. Measurements stay in the browser tab and are cleared when 試戴 turns off.
+- **Three sources for the scale.** Each length in millimetres comes from one of three sources, shown as 尺寸來源 in the panel: the **camera estimate** (the palm bones' length from the hand tracking, which assumes an average hand), a **bank card** (a card of 85.6 × 54 mm laid on the back of the wrist, which corrects the camera scale), or a **tape measure** (the wrist circumference you type, in mm or cm).
+- **Measure the wrist.** 量手腕 has up to three steps: 量寬度 (palm facing the camera, wrist relaxed and still), 量厚度 (turn the wrist 90° so the thumb points up), and 量手掌最寬處 (only for a closed bracelet: thumb toward the little finger). Each step waits while the hand moves and reports 量測完成 when it has enough frames.
+- **Card calibration.** Lay the card flat on the back of the wrist with its long side along the arm. The picture freezes when the card is still. Drag its four edges onto the card (or use Tab and the arrow keys), and the panel reports whether the camera estimate agrees with the card.
+- **Tape.** Type the circumference in the tape field. A tape value replaces the camera estimate, and the panel shows the camera's error against it. Values outside the allowed range are refused.
+- **Fit map and colours.** The fit map on the object and the dial in the panel use three colours: green 合適 (fits), vermilion 壓迫 (presses), orange 偏鬆 (loose). The panel also gives the spare in millimetres, the tightest and loosest points, and any opening.
+- **Clearance presets.** 貼合 (snug) is 6 mm, 舒適 (comfort) 13 mm (the default) and 寬鬆 (loose) 25 mm. These are the extra millimetres of inner circumference over the wrist. A custom value from 0 to 40 mm is also possible.
+- **Placement.** The slide, tilt and roll fields move and turn the object on the wrist. You can also choose which part is the ring, and whether the ring is closed, open or has a clasp.
+- **Make it fit.** 調整為合適尺寸 (resize to fit) in the panel resizes a tube or torus ring to the wrist, with no model call. The change is one undo step. Other shapes need the agent: ask it in the agent panel, for example 「幫我把手環調整成適合我的手腕」. The agent's result appears as a fit card under the panel's numbers, with the state before and after.
+- **Debug line.** Add `?fit=debug` to the address to show the tracking rate, the age of the mask, the light and the timings under the panel.
+- **Model download.** The first time fitting starts, the browser downloads the body segmentation model (about 16 MB, `selfie_multiclass_256x256`) from Google's public model storage.
+
 ## Export
 
 Press 匯出套件 to turn the workspace (or one assembly) into a kit you can print and assemble. The dialog builds every file in your browser, lists the problems it found, and 下載完整套件 saves one zip (each file can also be saved on its own).
@@ -106,6 +119,7 @@ The e2e suite starts its own server on ports 5197/8797 (override with `E2E_PORT`
 ## Privacy
 
 The camera image stays in your browser. Hand tracking runs on your machine whenever the camera is on; turning the camera on downloads the MediaPipe hand and pose model files from Google's public model storage, and the video and the hand landmarks never leave the browser. Model back ends receive text, not video. Export runs locally: the kit is built in your browser and nothing is uploaded.
+While body fit is on, camera frames, the wrist mask and the landmarks stay in the browser. The body segmentation model is downloaded from Google's public model storage the first time fitting starts. An agent request sent during fitting carries only the measurement numbers (the sizes and their sources, the card calibration, placement, clearance, closure and the ring choice), never an image, a mask or a landmark.
 
 ## Credits
 

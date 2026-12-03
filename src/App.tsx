@@ -35,6 +35,7 @@ import { CardGuide } from './fit/CardGuide';
 import { fitDebugRequested } from './fit/FitDebug';
 import { FitSession } from './fit/FitSession';
 import { pictureSide } from './fit/placement';
+import { bodySnapshotOf } from './fit/body-snapshot';
 import { createFitStore } from './fit/store';
 import { useBodyFit } from './fit/useBodyFit';
 import type { AdjustBadgeHandle } from './fit/useWearing';
@@ -44,7 +45,9 @@ import { handGate, initialSpeedState, parseLossMs, parseMinFps, speedStep, type 
 import { HandDebugPanel, handDebugRequested } from './hands/HandDebugPanel';
 import { useHandControl } from './hands/useHandControl';
 import { useHandTracking } from './hands/useHandTracking';
-import type { AgentTurn } from '../shared/agent';
+import { FitToBodyDetailSchema, type AgentTurn, type FitToBodyDetail } from '../shared/agent';
+import { armProfileOf } from '../shared/fit';
+import { FitResizeError, resizeRing } from '../shared/fit-resize';
 import { apiHeaders } from './i18n/api';
 import { LanguageSwitch } from './i18n/LanguageSwitch';
 import { useLang } from './i18n/LanguageProvider';
@@ -208,6 +211,36 @@ export default function App() {
     fitStore.resetWorn();
     setWornId(objectId);
   }
+  /** The latest `fit_to_body` card from the agent (body-fit R69). Session state: dropped when 試戴 turns off. */
+  const [fitCard, setFitCard] = useState<FitToBodyDetail | null>(null);
+  useEffect(() => { if (!tryingOn) setFitCard(null); }, [tryingOn]);
+  /**
+   * 調整為合適尺寸 (body-fit R71, decision 8): the same local resize as the agent's fit_to_body, run here without a model call.
+   * It commits as one undo step. Returns the message to show when the resize does not apply, or null.
+   */
+  function fitWornSize(ringPartId: string, clearanceMm: number): string | null {
+    if (agentActive || wornId === null) return null;
+    const before = store.current();
+    const object = findObject(before, wornId);
+    const measurement = fitStore.derived().measurement;
+    if (!object || !measurement) return null;
+    const placement = fitStore.snapshot().placement;
+    try {
+      const result = resizeRing({
+        model: object.model, ringPartId, widthMm: measurement.width.mm, thicknessMm: measurement.thickness.mm, clearanceMm,
+        rollDeg: placement.rollDeg, arm: armProfileOf(measurement), placement,
+      });
+      if (!result.changed) { setMessage(FIT_UI[lang].numbers.sizeAlready); return null; }
+      const after = replaceModel(before, wornId, result.model);
+      setAdjustError(''); setEditSummary(null); setTiming(null); setRenderError('');
+      timingRef.current = null;
+      store.dispatch({ type: 'commit', next: after });
+      setMessage(FIT_UI[lang].numbers.sized);
+      return null;
+    } catch (cause) {
+      return cause instanceof FitResizeError ? cause.message : FIT_UI[lang].numbers.sizeFailed;
+    }
+  }
   const overlayRef = useRef<HandOverlayHandle>(null);
   const handControlOn = camera === 'on' && handsOn;
   const sceneRef = useRef<SceneHandle>(null);
@@ -227,10 +260,25 @@ export default function App() {
     lang,
     applyWorkspace: applyAgentWorkspace,
     setTryingOn,
+    // The agent asks to wear an object on the wrist (`wrist`) or to stop (`off`); wearing starts 試戴 as well (body-fit R64).
+    setBodyFit: change => {
+      if (change.anchor === 'off') { setTryingOn(false); return; }
+      if (change.objectId) wearObject(change.objectId);
+      setTryingOn(true);
+    },
+    onToolResult: result => {
+      if (result.tool !== 'fit_to_body') return;
+      const parsed = FitToBodyDetailSchema.safeParse(result.detail);
+      if (parsed.success) setFitCard(parsed.data);
+    },
     // The agent's switch only applies while the camera is on; with it off there is no image to hide.
     setCameraHidden: hidden => { if (camera === 'on') setCameraHidden(hidden); },
     openExport: scope => setExportRequest(scope),
-    getSnapshot: () => ({ workspace: store.current(), tryOn: tryingOn, cameraOn: camera === 'on', printer, detail: detailMode }),
+    getSnapshot: () => {
+      // The measurement goes only while 試戴 is on; it carries numbers, never an image (body-fit R65).
+      const body = tryingOn ? bodySnapshotOf(fitStore.snapshot(), wornId) : null;
+      return { workspace: store.current(), tryOn: tryingOn, cameraOn: camera === 'on', printer, detail: detailMode, ...(body ? { body } : {}) };
+    },
     getTurns: () => agentTurns.current,
     pushTurn: turn => { agentTurns.current = [...agentTurns.current, turn].slice(-HISTORY_TURN_LIMIT); },
   });
@@ -1004,6 +1052,7 @@ export default function App() {
     // The fit session stays mounted while the panel is closed: it carries the wearing, which must not stop when the panel is dismissed.
     fit: tryingOn && <DockPanel key="fit" keepMounted open={panels.open.has('fit')} {...dockProps('fit')}>
       <FitSession store={fitStore} bodyFit={bodyFit} workspace={workspace} wornId={wornId} onWornChange={wearObject} armStatus={armTracking.status}
+        card={fitCard} onFitSize={fitWornSize}
         cameraOn={camera === 'on'} pictureSide={armTracking.side} mirrored={mirrored} source={tracking.source} sample={armTracking.sample} videoRef={videoRef}
         badge={adjustBadge} bodyView={bodyView} debug={fitDebug} onClose={toggleTryOn} onFitState={setFitState} />
     </DockPanel>,

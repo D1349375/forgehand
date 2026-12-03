@@ -1,8 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { serializeSseEvent, type FitToBodyDetail, type StateChange, type ToolResult } from '../../shared/agent';
+import { DEFAULT_PLACEMENT, type FitSummary } from '../../shared/body';
 import { demoBraceletModel } from '../../shared/demo-bracelet';
 import { ellipsePerimeter } from '../../shared/ellipse';
-import { CARD_LONG_MM, CARD_SHORT_MM, CLASS_COLORS, DEFAULT_BAND_OFFSET_MM, MASK_MAX_AGE_MS } from '../../shared/fit-constants';
+import { armProfileOf } from '../../shared/fit';
+import { resizeRing } from '../../shared/fit-resize';
+import { CARD_LONG_MM, CARD_SHORT_MM, CLASS_COLORS, CLEARANCE_PRESETS_MM, DEFAULT_BAND_OFFSET_MM, DEFAULT_THICKNESS_RATIO, MASK_MAX_AGE_MS } from '../../shared/fit-constants';
 import type { ModelSpec } from '../../shared/model';
 import { hideBody, installFakeBody, showBody, type ShownBody } from './fake-body';
 import { colorDistance, countNear, decodePng, meanColor } from './png';
@@ -814,4 +818,119 @@ test('a tape value typed while the arm is out of view keeps the bracelet visible
   const caseAfter = countNear(after.image, caseColor, 30);
   console.log(`case pixels before ${caseBefore}, after the tape value typed out of view ${caseAfter}`);
   expect(caseAfter).toBeGreaterThan(0.5 * caseBefore);
+});
+// ---- Body fit, Task 6b: the agent's fit card, the measurement in the request, and 調整為合適尺寸 (spec body-fit R65, R69, R71, R82).
+
+/** The fit summary the panel shows (`data-fit-summary`), or null while nothing is measured. */
+const fitSummaryOf = async (page: Page): Promise<FitSummary | null> =>
+  JSON.parse(await page.getByTestId('fit-panel').getAttribute('data-fit-summary') ?? 'null') as FitSummary | null;
+const fitStateOf = async (page: Page) => (await fitSummaryOf(page))?.state ?? null;
+
+/** The panel's focus mode puts the agent dock away; the test presses 專注 off so the agent's 執行 button is on screen. */
+async function leaveFocus(page: Page): Promise<void> {
+  const focus = page.getByRole('button', { name: '專注', exact: true });
+  if ((await page.locator('.workbench').getAttribute('data-focus')) === 'true') await focus.click();
+  await expect(focus).toHaveAttribute('aria-pressed', 'false');
+}
+
+/** A wrist from a tape circumference alone, as `wristEllipse` (shared/fit.ts) makes it: no measuring step, so the default thickness ratio. */
+function tapeWrist(circumferenceMm: number): { width: number; thickness: number } {
+  const width = circumferenceMm / ellipsePerimeter(0.5, DEFAULT_THICKNESS_RATIO / 2);
+  return { width, thickness: width * DEFAULT_THICKNESS_RATIO };
+}
+
+/** The demo bracelet sized for the tape wrist, the way the page's 調整為合適尺寸 sizes it (comfort clearance, no passage step). */
+function resizedBracelet(circumferenceMm: number): ModelSpec {
+  const { width, thickness } = tapeWrist(circumferenceMm);
+  const measured = (mm: number) => ({ mm, source: 'tape' as const, spreadMm: null });
+  return resizeRing({
+    model: demoBraceletModel(), ringPartId: 'band', widthMm: width, thicknessMm: thickness, clearanceMm: CLEARANCE_PRESETS_MM.comfort, rollDeg: 0,
+    arm: armProfileOf({ width: measured(width), thickness: measured(thickness), profile: [] }), placement: DEFAULT_PLACEMENT,
+  }).model;
+}
+
+/** Sends one agent run from the agent panel. The routed stream answers with `events`; the request bodies are kept in `requests`. */
+async function runAgent(page: Page, instruction: string, events: string, requests: unknown[]): Promise<void> {
+  await page.route('**/api/agent', route => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({ status: 200, contentType: 'text/event-stream', body: events });
+  });
+  await page.getByLabel('任務指示', { exact: true }).fill(instruction);
+  await page.getByRole('button', { name: /^執行/ }).click();
+}
+
+test('a fit_to_body result shows its fit card, and the resized bracelet from the agent makes the fit fit', async ({ page }) => {
+  await openFit(page, '', 'bracelet');
+  await leaveFocus(page);
+  await showArm(page, 58);
+  await typeTape(page, 160);
+  await expect.poll(() => fitStateOf(page)).not.toBeNull();
+  const before = (await fitSummaryOf(page))!;
+  expect(before.state).not.toBe('fits');
+  const id = (await page.getByTestId('scene-canvas').getAttribute('data-active-object-id'))!;
+  // The "after" summary is a stand-in with the same shape: the page's own fit is what the test checks below.
+  const detail: FitToBodyDetail = {
+    objectId: id, method: 'resize', before, after: { ...before, state: 'fits', classes: 'g'.repeat(before.classes.length) },
+    changes: 1, message: '已調整為合適尺寸，手腕 160 mm。',
+  };
+  const result: ToolResult = { tool: 'fit_to_body', ok: true, summary: detail.message, detail, stateChange: null };
+  const change: StateChange = {
+    activeObjectId: null, object: { op: 'model', objectId: id, model: resizedBracelet(160), source: 'claude', providerModel: 'test-double' },
+    selection: null, explode: null, tryOn: null,
+  };
+  const body = [
+    serializeSseEvent('tool', { tool: 'fit_to_body', label: '貼合計算', argsJson: '{}' }),
+    serializeSseEvent('result', result),
+    serializeSseEvent('state', change),
+    serializeSseEvent('final', { reply: '已把手環調整成合適尺寸。' }),
+    serializeSseEvent('done', {}),
+  ].join('');
+  const requests: unknown[] = [];
+  await runAgent(page, '幫我把手環調整成適合我的手腕', body, requests);
+  await expect(page.getByTestId('agent-reply')).toContainText('已把手環調整成合適尺寸。');
+  await expect(page.getByTestId('agent-fit-card')).toBeVisible();
+  await expect(page.getByTestId('fit-card-after')).toContainText('合適');
+  await expect(page.getByTestId('fit-card-message')).toHaveText('已調整為合適尺寸，手腕 160 mm。');
+  await expect.poll(() => fitStateOf(page)).toBe('fits');
+  // The agent run is the one request this test makes on purpose; body fit itself makes none (R108).
+  apiRequests.length = 0;
+});
+
+test('while fitting, the agent request carries the measurement as numbers, and no image or mask', async ({ page }) => {
+  await openFit(page, '', 'bracelet');
+  await leaveFocus(page);
+  await showArm(page, 58);
+  await typeTape(page, 160);
+  await expect.poll(() => fitStateOf(page)).not.toBeNull();
+  const id = (await page.getByTestId('scene-canvas').getAttribute('data-active-object-id'))!;
+  const requests: unknown[] = [];
+  const body = [serializeSseEvent('final', { reply: '收到。' }), serializeSseEvent('done', {})].join('');
+  await runAgent(page, '看看我的手腕', body, requests);
+  await expect(page.getByTestId('agent-reply')).toContainText('收到。');
+  apiRequests.length = 0;
+  expect(requests).toHaveLength(1);
+  const sent = requests[0] as { body?: { anchor: string; objectId: string; wrist: { circumference: { mm: number; source: string } } | null; fit: unknown } };
+  expect(sent.body).toBeDefined();
+  expect(sent.body!.anchor).toBe('wrist');
+  expect(sent.body!.objectId).toBe(id);
+  expect(sent.body!.wrist!.circumference.mm).toBeCloseTo(160, 6);
+  expect(sent.body!.wrist!.circumference.source).toBe('tape');
+  expect(sent.body!.fit).toBeNull();
+  // No key of the request body names an image, a mask, a landmark, a frame or a video at any depth.
+  expect(JSON.stringify(sent.body)).not.toMatch(/"[^"]*(image|mask|landmark|frame|video)[^"]*":/i);
+});
+
+test('調整為合適尺寸 resizes the worn ring to the wrist as one step, and 復原 restores the state before', async ({ page }) => {
+  await openFit(page, '', 'bracelet');
+  await showArm(page, 58);
+  await typeTape(page, 160);
+  await expect.poll(() => fitStateOf(page)).not.toBeNull();
+  const before = (await fitSummaryOf(page))!;
+  expect(before.state).not.toBe('fits');
+  const resize = page.getByRole('button', { name: '調整為合適尺寸', exact: true });
+  await expect(resize).toBeEnabled();
+  await resize.click();
+  await expect.poll(() => fitStateOf(page)).toBe('fits');
+  await page.getByRole('button', { name: '復原', exact: true }).click();
+  await expect.poll(() => fitStateOf(page)).toBe(before.state);
 });

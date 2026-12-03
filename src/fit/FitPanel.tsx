@@ -1,10 +1,13 @@
 import { useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
+import type { FitToBodyDetail } from '../../shared/agent';
 import type { Closure, Placement, RingChoice } from '../../shared/body';
+import { effectiveClearance } from '../../shared/fit';
 import { CLEARANCE_PRESETS_MM, MEASURE_FRAMES, ROLL_MAX_DEG, ROLL_MIN_DEG, SLIDE_MAX_MM, SLIDE_MIN_MM, TILT_MAX_DEG, TILT_MIN_DEG } from '../../shared/fit-constants';
 import { formatMm } from '../../shared/fit-text';
 import { cameraErrorText, FIT_UI, lengthText, measuredText, sourceName, stateText, summaryLines } from '../../shared/i18n/fit';
 import { useLang } from '../i18n/LanguageProvider';
 import { calibrationDirection } from './card';
+import { FitCard } from './FitCard';
 import { dialModelOfEvaluation, FitDial } from './FitDial';
 import type { StepKind, WaitReason } from './measure';
 import { parseClearance, parseTape, type FitStore, type SidePreference, type TapeKey, type TapeUnit } from './store';
@@ -69,7 +72,7 @@ function PlacementField({ id, value, label, onChange, increase, decrease }: {
  * `{ store, bodyFit, wearing, ... }` only, so `workbench-ui` can mount it in its slot unchanged. The local resize button
  * 調整為合適尺寸 and the fit card belong to Task 6.
  */
-export function FitPanel({ store, bodyFit, wearing, state, objectName, objects, onWornChange, onClose, children }: {
+export function FitPanel({ store, bodyFit, wearing, state, objectName, objects, onWornChange, onClose, card, onFitSize, children }: {
   store: FitStore;
   bodyFit: BodyFitApi;
   wearing: WearingApi;
@@ -79,6 +82,13 @@ export function FitPanel({ store, bodyFit, wearing, state, objectName, objects, 
   objects: readonly { id: string; name: string }[];
   onWornChange: (objectId: string) => void;
   onClose: () => void;
+  /** The latest fit card from the agent, shown under the fit numbers (body-fit R82). */
+  card?: FitToBodyDetail | null;
+  /**
+   * 調整為合適尺寸 (body-fit R71): resizes the worn ring with the given ring part and effective clearance. Returns the message to
+   * show when the resize does not apply, or null.
+   */
+  onFitSize?: (ringPartId: string, clearanceMm: number) => string | null;
   /** The debug line (`?fit=debug`), drawn under the panel's content. */
   children?: ReactNode;
 }) {
@@ -93,6 +103,7 @@ export function FitPanel({ store, bodyFit, wearing, state, objectName, objects, 
   const [errors, setErrors] = useState<Partial<Record<TapeKey, { min: number; max: number }>>>({});
   const [customDraft, setCustomDraft] = useState('');
   const [customInvalid, setCustomInvalid] = useState(false);
+  const [sizeError, setSizeError] = useState('');
 
   const stepActive = live.step !== null;
   const cardActive = live.card !== 'off';
@@ -150,6 +161,22 @@ export function FitPanel({ store, bodyFit, wearing, state, objectName, objects, 
   const ringNote = wearing.ring === null ? '' : wearing.ring.ringPartId !== null
     ? text.wear.ringByPart({ name: wearing.partName(wearing.ring.ringPartId) }) : text.wear.ringByBody;
   const dial = wearing.evaluation && measurement ? dialModelOfEvaluation(wearing.evaluation, measurement) : null;
+  // 調整為合適尺寸 (R71): only a tube or torus ring can be resized here; the agent handles any other shape.
+  const ringPartId = wearing.ring?.ringPartId ?? null;
+  const ringPart = ringPartId === null ? undefined : wearing.worn?.objects.flatMap(entry => entry.model.parts).find(part => part.id === ringPartId);
+  const ringResizable = ringPart?.primitive === 'tube' || ringPart?.primitive === 'torus';
+  const sizeDisabledTitle = wearing.worn === null || !measurement ? text.numbers.sizeNoMeasure : !ringResizable ? text.numbers.sizeNeedsAi : undefined;
+  function fitSize() {
+    if (!measurement || ringPartId === null || !ringResizable || !onFitSize) return;
+    // The same clearance the fit uses (design 6.2): a closed ring that must pass the hand gets the larger of the two.
+    const clearanceMm = effectiveClearance({
+      clearanceMm: snapshot.clearance.mm,
+      opens: wearing.evaluation?.analysis.opens ?? snapshot.closure !== 'closed',
+      passageWidthMm: measurement.passage?.mm ?? null,
+      wristCircumferenceMm: measurement.circumference.mm,
+    });
+    setSizeError(onFitSize(ringPartId, clearanceMm) ?? '');
+  }
 
   return <section className="panel fit-panel" data-testid="fit-panel" aria-label={text.panel.title}
     data-fit-state={state} data-fit-source={derived.source} data-fit-step={dataStep} data-fit-summary={summary ? JSON.stringify(summary) : undefined}>
@@ -307,6 +334,11 @@ export function FitPanel({ store, bodyFit, wearing, state, objectName, objects, 
           <ul className="fit-lines" data-testid="fit-lines">{summaryLines(lang, summary).map(line => <li key={line}>{line}</li>)}</ul>
           {dial && <FitDial model={dial} summary={summary} lang={lang} />}
         </>}
+      <button type="button" className="button" data-testid="fit-size" disabled={sizeDisabledTitle !== undefined || !onFitSize}
+        title={sizeDisabledTitle} onClick={fitSize}>{text.numbers.sizeButton}</button>
+      {!ringResizable && wearing.worn !== null && measurement !== null && <p className="small-muted" data-testid="fit-size-hint">{text.numbers.sizeHint}</p>}
+      {sizeError && <p className="fit-note" role="alert" data-testid="fit-size-error">{sizeError}</p>}
+      {card && <FitCard card={card} />}
     </div>
 
     <button type="button" className="button" onClick={onClose}>{text.panel.end}</button>

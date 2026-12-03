@@ -1,4 +1,5 @@
 import type { AgentTurn, DetailMode } from '../../shared/agent';
+import type { BodySnapshot } from '../../shared/body';
 import type { PrinterProfile } from '../../shared/printer';
 import type { Workspace } from '../../shared/workspace';
 
@@ -7,6 +8,8 @@ export interface RunSnapshot {
   workspace: Workspace;
   tryOn: boolean;
   cameraOn: boolean;
+  /** The measurement of the worn object, only while body fit is on (body-fit R65). Numbers only. */
+  body?: BodySnapshot;
   /** The user's printer tolerances, so the server's joint checks match the browser's. */
   printer?: PrinterProfile;
   /** The detail switch (design-fidelity R23); left out of the request when absent, which the server reads as concept. */
@@ -30,6 +33,7 @@ export function buildAgentRequest(instruction: string, snapshot: RunSnapshot, tu
     history: turns.slice(-HISTORY_TURN_LIMIT),
     ...(snapshot.printer ? { printer: snapshot.printer } : {}),
     ...(snapshot.detail ? { detail: snapshot.detail } : {}),
+    ...(snapshot.body ? { body: snapshot.body } : {}),
   };
 }
 
