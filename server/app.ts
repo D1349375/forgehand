@@ -11,6 +11,8 @@ import { createOpenAIProvider, designTask, editTask, GenerationError, type Model
 import { VoiceSessionRequestSchema } from '../shared/voice';
 import { createVoiceService, VoiceError } from './voice';
 import { VOICE_ERRORS } from './i18n/voice';
+import { DEPLOY_ERRORS } from './i18n/deploy';
+import { basicAuthAllows, createDailyCounter, DEFAULT_HOSTING, type HostingOptions } from './hosting';
 
 const RequestSchema = z.strictObject({
   prompt: z.string().trim().min(1).max(4000),
@@ -32,6 +34,10 @@ export interface AppOptions {
   agentTotalTimeoutMs?: number;
   /** GPT-Live voice (voice spec). Without `apiKey` the voice routes answer "not configured"; other routes are unchanged. */
   voice?: { apiKey?: string; model?: string; fetcher?: typeof fetch };
+  /** Hosting settings (deploy spec). Absent means loopback only, no password and no limits. */
+  hosting?: HostingOptions;
+  /** The clock of the daily limits. Tests replace it to move the UTC day. */
+  clock?: () => Date;
 }
 
 /** The language of this request, set by the middleware of `createApp` from `Accept-Language` (english-ui R19). */
@@ -44,17 +50,44 @@ export function createApp(options: AppOptions = {}) {
   const terminationGraceMs = options.terminationGraceMs ?? 22000;
   const agentMaxRounds = options.agentMaxRounds ?? 6;
   const agentTotalTimeoutMs = options.agentTotalTimeoutMs ?? 600_000;
+  const hosting = options.hosting ?? DEFAULT_HOSTING;
+  const allowedOrigins = new Set(hosting.allowedOrigins);
+  const clock = options.clock ?? (() => new Date());
+  const modelLimit = hosting.dailyModelLimit === undefined ? undefined : createDailyCounter(hosting.dailyModelLimit, clock);
+  const voiceLimit = hosting.dailyVoiceLimit === undefined ? undefined : createDailyCounter(hosting.dailyVoiceLimit, clock);
   const app = express();
   app.disable('x-powered-by');
+  // Render's health check: no password, no origin check and no provider call (deploy R5).
+  app.get('/api/health', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true });
+  });
+  // The site password covers every other request, the page and its assets included (deploy R4).
+  const site = hosting.site;
+  if (site) {
+    app.use((req, res, next) => {
+      if (basicAuthAllows(req.get('authorization'), site)) {
+        next();
+        return;
+      }
+      // This runs before the headers middleware below, so the 401 sets its own headers.
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('WWW-Authenticate', 'Basic realm="Forgehand", charset="UTF-8"');
+      res.status(401).type('text/plain').send('Authentication required.');
+    });
+  }
   app.use((req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     // A loopback-only app still must reject arbitrary websites using the local API.
+    // Hosted builds also accept the origins listed in ALLOWED_ORIGINS (deploy R2).
     const origin = req.get('origin');
     if (origin) {
       try {
         const url = new URL(origin);
-        if (!['http:', 'https:'].includes(url.protocol) || !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) {
+        const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+        if (!['http:', 'https:'].includes(url.protocol) || (!loopback && !allowedOrigins.has(url.origin))) {
           res.status(403).json({ error: { code: 'ORIGIN_REJECTED', message: '只接受本機工作台的請求。' } });
           return;
         }
@@ -92,6 +125,10 @@ export function createApp(options: AppOptions = {}) {
       res.status(400).json({ error: { code: 'INVALID_REQUEST', message: VOICE_ERRORS[lang].INVALID_REQUEST } });
       return;
     }
+    if (voiceLimit && !voiceLimit.take()) {
+      res.status(429).json({ error: { code: 'DAILY_LIMIT', message: DEPLOY_ERRORS[lang].DAILY_LIMIT } });
+      return;
+    }
     // The upstream call stops when the browser closes this request (voice requirement 7).
     const abort = new AbortController();
     res.on('close', () => { if (!res.writableFinished) abort.abort(); });
@@ -106,6 +143,12 @@ export function createApp(options: AppOptions = {}) {
   });
 
   let activeRequests = 0;
+  /** Counts one model run against DAILY_MODEL_LIMIT. Returns false after it has answered 429 (deploy R7, R9). */
+  function admitModelRun(res: Response, requestId: string): boolean {
+    if (!modelLimit || modelLimit.take()) return true;
+    res.status(429).json({ error: { code: 'DAILY_LIMIT', message: DEPLOY_ERRORS[requestLang(res)].DAILY_LIMIT }, requestId });
+    return false;
+  }
   /**
    * Shared lifecycle for every model call: concurrency limit, client
    * disconnect, server timeout that waits for the provider to stop, and safe
@@ -116,6 +159,7 @@ export function createApp(options: AppOptions = {}) {
       res.status(429).json({ error: { code: 'BUSY', message: '目前已有多個生成請求，請稍後重試。' }, requestId });
       return;
     }
+    if (!admitModelRun(res, requestId)) return;
     const start = performance.now();
     const controller = new AbortController();
     const disconnected = () => controller.abort();
@@ -272,6 +316,7 @@ export function createApp(options: AppOptions = {}) {
       res.status(429).json({ error: { code: 'BUSY', message: '目前已有多個生成請求，請稍後重試。' }, requestId: agentRequest.requestId });
       return;
     }
+    if (!admitModelRun(res, agentRequest.requestId)) return;
     await agentRoute(res, (signal, emit) =>
       runAgent(provider, agentRequest, { maxRounds: agentMaxRounds, totalTimeoutMs: agentTotalTimeoutMs, lang: requestLang(res) }, emit, signal));
   });

@@ -122,6 +122,41 @@ Open http://127.0.0.1:5173. To change the back end, copy `.env.example` to `.env
 
 `npm run dev` starts Vite with hot reload plus the API server.
 
+## Deploy (Render)
+
+The hosted demo runs on Render's free web service. One process serves the built front end and the API, as `npm run start` does locally.
+
+Service settings:
+
+- Service type: Web Service, instance type Free.
+- Build Command: `npm install && npm run build`
+- Start Command: `npm run start`
+- Auto-Deploy: off. Deploy by hand.
+
+Environment variables (set them in the Render dashboard, never in the repository):
+
+| Name | Value |
+|---|---|
+| `HOST` | `0.0.0.0` |
+| `ALLOWED_ORIGINS` | your Render address, for example `https://forgehand-abcd.onrender.com` |
+| `SITE_USER` | the user name for the site, for example `judge` |
+| `SITE_PASSWORD` | a long random password |
+| `DAILY_MODEL_LIMIT` | the most model runs per UTC day, for example `100` |
+| `DAILY_VOICE_LIMIT` | the most voice sessions per UTC day, for example `20` |
+| `MODEL_PROVIDER` | `openai` |
+| `OPENAI_API_KEY` | your OpenAI key. Voice reads the same key. |
+| `OPENAI_MODEL` | optional. Leave it empty for the default model. |
+
+Render sets `PORT` itself, so do not set it. If a value is wrong, the server stops at start and the Render log names the variable.
+
+Notes:
+
+- The Codex and Claude CLI back ends need a signed-in CLI on the machine. A hosted instance has no such sign-in, so the hosted demo uses `MODEL_PROVIDER=openai`.
+- The site password is HTTP Basic. The browser asks for `SITE_USER` and `SITE_PASSWORD` once. `GET /api/health` needs no login and serves as the health check.
+- The daily limits count in memory. They reset at each UTC day and whenever the process restarts. The OpenAI project's own budget is the hard stop, so set a budget there too.
+- The free instance sleeps after 15 minutes without traffic. The first request after that takes about a minute while it wakes.
+- The camera works because Render serves the site over HTTPS. Browsers allow camera access only on HTTPS or on localhost.
+
 ## Tests
 
 ```bash
