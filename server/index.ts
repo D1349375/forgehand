@@ -17,7 +17,9 @@ if (!Number.isInteger(agentMaxRounds) || agentMaxRounds < 1 || agentMaxRounds > 
 const agentTotalTimeoutMs = Number(process.env.AGENT_TOTAL_TIMEOUT_MS || 600_000);
 if (!Number.isInteger(agentTotalTimeoutMs) || agentTotalTimeoutMs < 1000) throw new Error('AGENT_TOTAL_TIMEOUT_MS 必須是不小於 1000 的整數（毫秒）');
 const provider = await createModelHost();
-const app = createApp({ provider, timeoutMs, agentMaxRounds, agentTotalTimeoutMs,
+// Voice reads its key whatever MODEL_PROVIDER is (voice requirement 6). The key is never logged.
+const voice = { apiKey: process.env.OPENAI_API_KEY, model: process.env.VOICE_MODEL };
+const app = createApp({ provider, timeoutMs, agentMaxRounds, agentTotalTimeoutMs, voice,
   staticDirectory: production ? 'dist' : undefined });
 // Keep the model host independent of Vite's runtime and native workers.
 // Production serves dist directly; development proxies /api from Vite.

@@ -8,6 +8,9 @@ import { AgentRequestError, validateAgentRequest, type AgentRequest } from '../s
 import { createEmitter, setSseHeaders, type SseEmitter } from './agent-events';
 import { AGENT_TIMEOUT_MESSAGE, runAgent } from './agent';
 import { createOpenAIProvider, designTask, editTask, GenerationError, type ModelProvider } from './provider';
+import { VoiceSessionRequestSchema } from '../shared/voice';
+import { createVoiceService, VoiceError } from './voice';
+import { VOICE_ERRORS } from './i18n/voice';
 
 const RequestSchema = z.strictObject({
   prompt: z.string().trim().min(1).max(4000),
@@ -27,6 +30,8 @@ export interface AppOptions {
   agentMaxRounds?: number;
   /** Time limit for a whole agent run in ms (default 600000). `timeoutMs` bounds one model call only. */
   agentTotalTimeoutMs?: number;
+  /** GPT-Live voice (voice spec). Without `apiKey` the voice routes answer "not configured"; other routes are unchanged. */
+  voice?: { apiKey?: string; model?: string; fetcher?: typeof fetch };
 }
 
 /** The language of this request, set by the middleware of `createApp` from `Accept-Language` (english-ui R19). */
@@ -34,6 +39,7 @@ const requestLang = (res: Response): Lang => (res.locals.lang as Lang | undefine
 
 export function createApp(options: AppOptions = {}) {
   const provider = options.provider ?? createOpenAIProvider(options);
+  const voice = createVoiceService(options.voice ?? {});
   const timeoutMs = options.timeoutMs ?? 180_000;
   const terminationGraceMs = options.terminationGraceMs ?? 22000;
   const agentMaxRounds = options.agentMaxRounds ?? 6;
@@ -73,6 +79,30 @@ export function createApp(options: AppOptions = {}) {
   app.get('/api/status', (_req, res) => {
     res.json({ configured: provider.configured, provider: provider.name, model: provider.model,
       ...(provider.statusMessage ? { reason: provider.statusMessage } : {}) });
+  });
+
+  app.get('/api/voice/status', (_req, res) => {
+    res.json(voice.status());
+  });
+
+  app.post('/api/voice/session', async (req, res) => {
+    const lang = requestLang(res);
+    const parsed = VoiceSessionRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: { code: 'INVALID_REQUEST', message: VOICE_ERRORS[lang].INVALID_REQUEST } });
+      return;
+    }
+    // The upstream call stops when the browser closes this request (voice requirement 7).
+    const abort = new AbortController();
+    res.on('close', () => { if (!res.writableFinished) abort.abort(); });
+    try {
+      res.json(await voice.createSession(parsed.data.sdp, lang, abort.signal));
+    } catch (error) {
+      const safe = error instanceof VoiceError
+        ? error
+        : new VoiceError('VOICE_UNAVAILABLE', 502, VOICE_ERRORS[lang].VOICE_UNAVAILABLE);
+      if (!res.destroyed) res.status(safe.status).json({ error: { code: safe.code, message: safe.message } });
+    }
   });
 
   let activeRequests = 0;

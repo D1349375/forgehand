@@ -18,7 +18,7 @@ Rules for every item, whichever way it is started:
 - Write comments without backslash escapes such as `\t`, `\f` or `\b` (they turn into control characters).
 - Write the final report in Traditional Chinese, in plain words.
 
-- [ ] 1. Server: the voice session route, status route and configuration
+- [x] 1. Server: the voice session route, status route and configuration
   - Full instructions: the "Task 1" section below.
 - [ ] 2. Browser logic: transcript, request detection, commentary, session controller and WebRTC transport
   - Full instructions: the "Task 2" section below.
@@ -46,7 +46,7 @@ Not edited by this spec (the reviewer does it after the user agrees, decision 10
 
 ## Task 1 — Server: the voice session route, status route and configuration
 
-`[ ]`
+`[x]`
 
 The server can turn a browser's SDP offer into a GPT-Live session without the key ever leaving the server, and can say whether voice is configured. Nothing else changes: no UI, no browser code, and every existing test passes without edits.
 
