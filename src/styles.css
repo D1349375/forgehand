@@ -1923,3 +1923,71 @@ html,body {
     top:calc(var(--hud-h) + 84px)
   }
 }
+
+/* Voice panel (voice spec Task 3): one block, built on the .panel, .notice and .button rules above. */
+.voice-panel {
+  display:grid;
+  gap:10px
+}
+.voice-controls {
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px
+}
+.voice-notice p {
+  margin:0 0 8px
+}
+.voice-state {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:4px 10px;
+  margin:0
+}
+.voice-state-name {
+  font-weight:600
+}
+.voice-elapsed,
+.voice-reminder {
+  color:var(--muted);
+  font-size:.9em
+}
+.voice-mic,
+.voice-used,
+.voice-message {
+  margin:0
+}
+.voice-hint {
+  margin:0;
+  padding:6px 10px;
+  border-left:3px solid var(--cyan)
+}
+.voice-transcript {
+  display:grid;
+  gap:6px;
+  margin:0;
+  padding:0;
+  max-height:220px;
+  overflow-y:auto;
+  list-style:none
+}
+.voice-line {
+  display:grid;
+  gap:2px
+}
+.voice-speaker {
+  color:var(--muted);
+  font-size:.8em
+}
+.voice-text {
+  white-space:pre-wrap;
+  overflow-wrap:anywhere
+}
+.voice-line[data-side='assistant'] .voice-text {
+  color:var(--cyan)
+}
+@media(prefers-reduced-motion:reduce) {
+  .voice-panel .pulsing {
+    animation:none
+  }
+}

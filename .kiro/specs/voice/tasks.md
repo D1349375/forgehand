@@ -22,7 +22,7 @@ Rules for every item, whichever way it is started:
   - Full instructions: the "Task 1" section below.
 - [x] 2. Browser logic: transcript, request detection, commentary, session controller and WebRTC transport
   - Full instructions: the "Task 2" section below.
-- [ ] 3. The voice panel, the e2e specs with a fake peer, the opt-in real check and the README
+- [x] 3. The voice panel, the e2e specs with a fake peer, the opt-in real check and the README
   - Full instructions: the "Task 3" section below.
 
 ## Parallel sessions and file ownership
@@ -131,7 +131,7 @@ All voice behaviour exists as tested modules with no React: merging transcripts,
 
 ## Task 3 — The voice panel, the e2e specs with a fake peer, the opt-in real check and the README
 
-`[ ]`
+`[x]` (reviewed 2026-12-04; see requirements.md "Decisions from review of Task 3")
 
 The user can press a voice button in the workbench, accept the notice, speak, and see and hear the agent work, with every error, stop and cost rule in place. A fake-peer e2e suite proves it without OpenAI. The opt-in real check exists, but is **not run** by the session. The README explains voice.
 

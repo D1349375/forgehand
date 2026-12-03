@@ -34,6 +34,8 @@ export interface VoiceTransport {
   send(event: LiveOutbound): void;
   /** Turns the microphone track on or off locally, so no audio is sent while off (requirement 24). */
   setMicEnabled(enabled: boolean): void;
+  /** The name the browser gives the microphone (`MediaStreamTrack.label`), or null before one is open (voice decision 19). */
+  micLabel?(): string | null;
   /** Stops the microphone tracks, closes the channel and the peer connection. Safe to call more than once. */
   close(): Promise<void>;
   onEvent(handler: (event: LiveEvent) => void): () => void;

@@ -41,6 +41,10 @@ export interface VoiceState {
   /** Used seconds from `session.closed`, or null when unknown (requirement 25, 33). */
   usedS: number | null;
   capWarning: boolean;
+  /** The microphone's device name while live (voice decision 19), or null. */
+  micLabel: string | null;
+  /** True when no input transcript arrived 20 s after `session.started` (voice decision 19). */
+  micHint: boolean;
 }
 /** The one status the panel shows (requirement 22). The notice is a UI layer and has no status of its own. */
 export type VisibleStatus =
@@ -65,6 +69,8 @@ export const INITIAL_VOICE_STATE: VoiceState = {
   elapsedS: 0,
   usedS: null,
   capWarning: false,
+  micLabel: null,
+  micHint: false,
 };
 export type VoiceAction =
   /** A new start: the transcript of the last session is cleared and the phase becomes 'checking'. */
@@ -78,6 +84,8 @@ export type VoiceAction =
   | { type: 'message'; message: VoiceMessage | null }
   | { type: 'elapsed'; elapsedS: number }
   | { type: 'cap-warning' }
+  | { type: 'mic-label'; label: string | null }
+  | { type: 'mic-hint'; hint: boolean }
   /** The session is over. The transcript stays visible until the next start. */
   | { type: 'ended'; usedS: number | null; message: VoiceMessage | null };
 export function voiceReducer(state: VoiceState, action: VoiceAction): VoiceState {
@@ -96,6 +104,8 @@ export function voiceReducer(state: VoiceState, action: VoiceAction): VoiceState
         elapsedS: 0,
         usedS: null,
         capWarning: false,
+        micLabel: null,
+        micHint: false,
       };
     case 'phase':
       return state.phase === action.phase ? state : { ...state, phase: action.phase };
@@ -118,6 +128,10 @@ export function voiceReducer(state: VoiceState, action: VoiceAction): VoiceState
       return state.elapsedS === action.elapsedS ? state : { ...state, elapsedS: action.elapsedS };
     case 'cap-warning':
       return state.capWarning ? state : { ...state, capWarning: true };
+    case 'mic-label':
+      return state.micLabel === action.label ? state : { ...state, micLabel: action.label };
+    case 'mic-hint':
+      return state.micHint === action.hint ? state : { ...state, micHint: action.hint };
     case 'ended':
       return {
         ...state,
@@ -127,6 +141,8 @@ export function voiceReducer(state: VoiceState, action: VoiceAction): VoiceState
         working: false,
         waiting: false,
         capWarning: false,
+        micLabel: null,
+        micHint: false,
         usedS: action.usedS,
         message: action.message,
       };

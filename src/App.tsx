@@ -53,6 +53,8 @@ import { LanguageSwitch } from './i18n/LanguageSwitch';
 import { useLang } from './i18n/LanguageProvider';
 import { PULL_OUT_MESSAGE } from './i18n/pull-out-text';
 import { AgentPanel } from './agent/AgentPanel';
+import { useVoice } from './voice/useVoice';
+import { VoicePanel } from './voice/VoicePanel';
 import { loadDetailMode, saveDetailMode } from './fidelity/settings';
 import { HISTORY_TURN_LIMIT } from './agent/request';
 import type { StateEffects } from './agent/apply-state';
@@ -84,7 +86,7 @@ import { useWorkspace } from './workspace/useWorkspace';
 /** The panel context of a page that has just loaded: an empty workspace, so 生成與修改 starts open. */
 const NO_PANEL_CONTEXT: PanelContext = {
   objectCount: 0, selectionCount: 0, jointIds: [], openJointId: null, mouseJoin: false, attention: false,
-  handDebug: false, agentRunning: false, agentAnswer: null, tryOn: false, focus: false,
+  handDebug: false, agentRunning: false, agentAnswer: null, tryOn: false, focus: false, voiceLive: false,
 };
 type ServiceStatus = { configured: boolean; provider: string; model: string; reason?: string };
 const providerLabel = (provider?: string) => provider === 'codex' ? 'Codex CLI' : provider === 'claude' ? 'Claude Code CLI' : 'OpenAI API';
@@ -284,6 +286,8 @@ export default function App() {
   });
   /** While an agent run is active the user can only watch or cancel: manual changes would race its edits. */
   const agentActive = agent.active;
+  // Voice (voice Task 3): the hook owns the session; the panel sits in the right dock (decision 2026-12-03). Starts only on a press.
+  const voice = useVoice({ lang, agent, busy: Boolean(busy) });
   const gate = handGate({ tryOn: tryOnActive, slow, agentActive, exploded: explode > 0 });
   const handControl = useHandControl({
     source: tracking.source, tracker: tracking.status, enabled: handControlOn, gate, videoRef, overlayRef,
@@ -789,6 +793,7 @@ export default function App() {
     objectCount: workspace.objects.length, selectionCount: selected.length, jointIds: workspace.joints.map(joint => joint.id), openJointId: cardJointId,
     mouseJoin: mouseJoin.step !== 'off', attention: Boolean(error || clarify || conflict || pending), handDebug: handControlOn && handDebug,
     agentRunning: agent.status === 'running', agentAnswer: agent.reply ?? agent.error ?? null, tryOn: tryingOn, focus: focusOn,
+    voiceLive: voice.voiceLive,
   };
   const lastPanelContext = useRef(panelContext);
   const panelContextKey = JSON.stringify(panelContext);
@@ -972,6 +977,7 @@ export default function App() {
   const toggles: HudToggle[] = [
     { id: 'agent', title: titles.agent, open: panels.agentExpanded },
     { id: 'create', title: titles.create, open: panels.open.has('create') },
+    { id: 'voice', title: titles.voice, open: panels.open.has('voice') },
     ...(active && selected.length > 0 ? [{ id: 'part' as const, title: titles.part, open: panels.open.has('part') }] : []),
     ...(active ? [
       { id: 'objects' as const, title: titles.objects, open: panels.open.has('objects') },
@@ -1003,6 +1009,10 @@ export default function App() {
     export: exportRequest && <Suspense key="export" fallback={<p className="notice" role="status">{DOCK_TEXT[lang].exportLoading}</p>}>
       <ExportDialog workspace={workspace} printer={printer} request={exportRequest} viewDirection={() => sceneRef.current?.viewDirection() ?? null} onClose={() => setExportRequest(null)} />
     </Suspense>,
+    // The voice session stays mounted while the panel is closed: closing the panel must not stop a live session (voice R31 wiring).
+    voice: <DockPanel key="voice" keepMounted open={panels.open.has('voice')} ownHeading={false} {...dockProps('voice')}>
+      <VoicePanel voice={voice} lang={lang} />
+    </DockPanel>,
     create: panels.open.has('create') && <DockPanel key="create" {...dockProps('create')}>
       <CreatePanel lang={lang} detailMode={detailMode} onDetailMode={changeDetailMode} agentActive={agentActive} hasActive={Boolean(active)} editing={editing} onMode={setMode}
         prompt={prompt} onPrompt={setPrompt} onGenerate={() => void generate()} instruction={instruction} onInstruction={setInstruction} onEdit={() => void edit()}

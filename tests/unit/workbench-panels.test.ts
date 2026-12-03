@@ -3,7 +3,7 @@ import { DOCK_ORDER, initialPanels, panelStep, panelTriggers, type PanelContext,
 
 const context = (patch: Partial<PanelContext> = {}): PanelContext => ({
   objectCount: 1, selectionCount: 0, jointIds: [], openJointId: null, mouseJoin: false, attention: false,
-  handDebug: false, agentRunning: false, agentAnswer: null, tryOn: false, focus: false, ...patch,
+  handDebug: false, agentRunning: false, agentAnswer: null, tryOn: false, focus: false, voiceLive: false, ...patch,
 });
 const state = (...open: PanelId[]): PanelState => ({ open: new Set(open), agentExpanded: false });
 const opens = (prev: Partial<PanelContext>, next: Partial<PanelContext>) => panelTriggers(context(prev), context(next));
@@ -236,7 +236,47 @@ describe('focus mode (requirement 14 b)', () => {
 
 describe('DOCK_ORDER', () => {
   it('stacks the right dock as requirement 19 says, with the export dialog on top and the fit panel last', () => {
-    expect(DOCK_ORDER).toEqual(['export', 'create', 'part', 'objects', 'joints', 'printer', 'details', 'fit']);
+    expect(DOCK_ORDER).toEqual(['export', 'voice', 'create', 'part', 'objects', 'joints', 'printer', 'details', 'fit']);
     expect(DOCK_ORDER).not.toContain('hand-debug');
+  });
+});
+
+describe('voice panel (voice spec Task 3, 2026-12-03 decision)', () => {
+  const focusCtx = (patch: Partial<PanelContext> = {}) => context({ focus: true, ...patch });
+
+  it('the focus edge keeps voice open while a session is live', () => {
+    const base = state('voice', 'create');
+    const next = panelStep(base, { type: 'context', prev: context(), next: focusCtx({ voiceLive: true }) });
+    expect([...next.open]).toEqual(['voice']);
+  });
+
+  it('the focus edge closes voice when no session is live', () => {
+    const base = state('voice', 'create');
+    const next = panelStep(base, { type: 'context', prev: context(), next: focusCtx({ voiceLive: false }) });
+    expect(next.open.has('voice')).toBe(false);
+    expect(next.open.has('create')).toBe(false);
+  });
+
+  it('no edge opens voice by itself', () => {
+    const changes: Array<[Partial<PanelContext>, Partial<PanelContext>]> = [
+      [{ objectCount: 0 }, { objectCount: 2 }],
+      [{ selectionCount: 0 }, { selectionCount: 1 }],
+      [{ attention: false }, { attention: true }],
+      [{ tryOn: false }, { tryOn: true }],
+      [{ agentRunning: false }, { agentRunning: true }],
+      [{ voiceLive: false }, { voiceLive: true }],
+    ];
+    for (const [prev, next] of changes) {
+      expect(panelTriggers(context(prev), context(next)).open).not.toContain('voice');
+      expect(panelTriggers(focusCtx(prev), focusCtx(next)).open).not.toContain('voice');
+    }
+  });
+
+  it('a toggle opens and closes voice, in focus mode too', () => {
+    const opened = panelStep(state(), { type: 'toggle', id: 'voice' });
+    expect(opened.open.has('voice')).toBe(true);
+    expect(panelStep(opened, { type: 'toggle', id: 'voice' }).open.has('voice')).toBe(false);
+    const inFocus = panelStep(state(), { type: 'context', prev: context(), next: focusCtx() });
+    expect(panelStep(inFocus, { type: 'toggle', id: 'voice' }).open.has('voice')).toBe(true);
   });
 });

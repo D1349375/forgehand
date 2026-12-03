@@ -78,6 +78,7 @@ export const PANEL_TITLES = defineText({
     printer: '列印設定',
     details: '詳細資料',
     'hand-debug': '手勢除錯',
+    voice: '語音',
   },
   en: {
     agent: 'Agent',
@@ -88,6 +89,7 @@ export const PANEL_TITLES = defineText({
     printer: 'Print settings',
     details: 'Details',
     'hand-debug': 'Hand debug',
+    voice: 'Voice',
   },
 });
 

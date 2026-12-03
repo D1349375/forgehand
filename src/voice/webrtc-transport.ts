@@ -15,6 +15,8 @@ import {
 /** The microphone tracks. A browser MediaStreamTrack fits this shape. */
 export interface TrackLike {
   enabled: boolean;
+  /** The device name; a browser MediaStreamTrack has it. Optional so a fake track needs no name. */
+  readonly label?: string;
   stop(): void;
 }
 export interface StreamLike {
@@ -100,6 +102,7 @@ interface Waiter {
 }
 class WebRtcTransport implements VoiceTransport {
   private stream: StreamLike | null = null;
+  private micName: string | null = null;
   private peer: PeerLike | null = null;
   private channel: ChannelLike | null = null;
   private closed = false;
@@ -138,6 +141,7 @@ class WebRtcTransport implements VoiceTransport {
       throw new VoiceStartError(micFailure(error));
     }
     this.stream = stream;
+    this.micName = stream.getTracks()[0]?.label ?? null;
     this.throwIfClosed(signal);
     const peer = createPeer();
     this.peer = peer;
@@ -241,6 +245,9 @@ class WebRtcTransport implements VoiceTransport {
   setMicEnabled(enabled: boolean): void {
     if (!this.stream) return;
     for (const track of this.stream.getTracks()) track.enabled = enabled;
+  }
+  micLabel(): string | null {
+    return this.stream ? this.micName : null;
   }
   async close(): Promise<void> {
     this.closed = true;

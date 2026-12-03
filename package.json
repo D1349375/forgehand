@@ -14,6 +14,7 @@
     "test:e2e": "playwright test",
     "verify:real": "tsx scripts/verify-real-provider.ts",
     "verify:edit": "tsx scripts/verify-real-edit.ts",
+    "verify:voice": "tsx scripts/verify-real-voice.ts",
     "check": "npm run build && npm test"
   },
   "dependencies": {

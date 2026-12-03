@@ -33,6 +33,8 @@ export interface VoiceTiming {
   renderBatchMs: number;
   elapsedTickMs: number;
   maxChars: number;
+  /** After this long with no input transcript, the microphone hint shows (voice decision 19). */
+  micHintMs: number;
 }
 export const DEFAULT_TIMING: VoiceTiming = {
   closeWaitMs: CLOSE_WAIT_MS,
@@ -46,6 +48,7 @@ export const DEFAULT_TIMING: VoiceTiming = {
   renderBatchMs: RENDER_BATCH_MS,
   elapsedTickMs: 1000,
   maxChars: REQUEST_MAX_CHARS,
+  micHintMs: 20_000,
 };
 /** Why a session ends. `user` and `page` are silent; `idle` and `cap` tell the user (requirements 35, 36). */
 export type StopReason = 'user' | 'idle' | 'cap' | 'page';
@@ -63,7 +66,7 @@ export interface VoiceSessionDeps {
   timing?: Partial<VoiceTiming>;
 }
 /** The timer names the controller uses. Each name holds at most one timer. */
-type TimerName = 'idle' | 'cap' | 'capWarn' | 'elapsed' | 'speaking' | 'lost' | 'closeWait' | 'flush';
+type TimerName = 'idle' | 'cap' | 'capWarn' | 'elapsed' | 'speaking' | 'lost' | 'closeWait' | 'flush' | 'micHint';
 type ClosedEvent = { usageSeconds: number | null };
 /** Resolves a stop that waits for `session.closed`. `null` means the wait timed out or the link dropped. */
 type CloseWaiter = (event: ClosedEvent | null) => void;
@@ -85,6 +88,8 @@ export class VoiceSession {
   private stopping: Promise<void> | null = null;
   private lang: Lang;
   private startedAt = 0;
+  /** An input transcript delta arrived in this session (cancels the microphone hint). */
+  private heardInput = false;
   constructor(private readonly deps: VoiceSessionDeps) {
     this.timing = { ...DEFAULT_TIMING, ...deps.timing };
     this.lang = deps.lang;
@@ -180,6 +185,11 @@ export class VoiceSession {
     this.startedAt = this.deps.timers.now();
     this.dispatch({ type: 'phase', phase: 'live' });
     this.touchActivity();
+    this.heardInput = false;
+    this.dispatch({ type: 'mic-label', label: this.transport?.micLabel?.() ?? null });
+    this.arm('micHint', this.timing.micHintMs, () => {
+      if (!this.heardInput) this.dispatch({ type: 'mic-hint', hint: true });
+    });
     this.arm('cap', this.timing.sessionCapMs, () => {
       void this.stop('cap');
     });
@@ -251,6 +261,8 @@ export class VoiceSession {
     const live = this.state.phase === 'live';
     switch (event.type) {
       case 'session.input_transcript.delta':
+        this.heardInput = true;
+        this.dispatch({ type: 'mic-hint', hint: false });
         this.dispatch({
           type: 'delta',
           delta: { side: 'user', text: event.delta, startMs: event.startMs, endMs: event.endMs },

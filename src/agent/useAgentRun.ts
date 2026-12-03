@@ -3,6 +3,7 @@ import type { AgentTurn, ToolResult } from '../../shared/agent';
 import type { ExportScope } from '../../shared/export-plan';
 import type { Lang } from '../../shared/i18n/lang';
 import { apiHeaders } from '../i18n/api';
+import type { AgentRunOutcome } from '../voice/transport';
 import { applyStateEvent, type StateEffects } from './apply-state';
 import { parseAgentEvent } from './events';
 import { buildAgentRequest, errorMessageFromBody, type RunSnapshot } from './request';
@@ -49,9 +50,15 @@ export function useAgentRun(options: AgentRunOptions) {
 
   useEffect(() => () => controllerRef.current?.abort(), []);
 
-  const run = useCallback(async (instruction: string) => {
+  /**
+   * Starts one run and resolves with how it ended. Callers that do not need the outcome ignore it. The voice hook uses it to
+   * send a commentary back to GPT-Live (voice R15). `busy` means another run is active; nothing is started then.
+   */
+  const run = useCallback(async (instruction: string): Promise<AgentRunOutcome> => {
     const text = instruction.trim();
-    if (!text || runningRef.current) return;
+    if (runningRef.current) return { status: 'busy' };
+    // Empty text never reaches the model. The panel's form and the voice controller both send text.
+    if (!text) return { status: 'error', message: '' };
     runningRef.current = true;
     setLastInstruction(text);
     const controller = new AbortController();
@@ -63,6 +70,18 @@ export function useAgentRun(options: AgentRunOptions) {
     // run's own events. Track it here so a second `state` event in the same chunk builds on
     // the first instead of on a React state that has not rendered yet.
     let workspace = snapshot.workspace;
+    // The outcome of this run, read after it ends (see `outcomeOf`).
+    let finalReply = '';
+    let failure: string | null = null;
+    const fail = (message: string) => {
+      failure = message;
+      dispatch({ type: 'fail', message });
+    };
+    const outcomeOf = (): AgentRunOutcome => {
+      if (signal.aborted) return { status: 'cancelled' };
+      if (failure !== null) return { status: 'error', message: failure };
+      return { status: 'done', reply: finalReply };
+    };
     dispatch({ type: 'start' });
 
     const handleFrame = (frame: SseFrame) => {
@@ -81,7 +100,11 @@ export function useAgentRun(options: AgentRunOptions) {
         return;
       }
       if (event.type === 'result') optionsRef.current.onToolResult?.(event.result);
-      if (event.type === 'final') optionsRef.current.pushTurn({ instruction: text, reply: event.reply });
+      if (event.type === 'final') {
+        finalReply = event.reply;
+        optionsRef.current.pushTurn({ instruction: text, reply: event.reply });
+      }
+      if (event.type === 'error') failure = event.message;
       dispatch({ type: 'event', event });
     };
 
@@ -95,26 +118,24 @@ export function useAgentRun(options: AgentRunOptions) {
       if (!response.ok || !(response.headers.get('content-type') ?? '').startsWith('text/event-stream') || !response.body) {
         // 400 and 429 arrive as JSON before any stream starts.
         const body: unknown = await response.json().catch(() => null);
-        if (signal.aborted) return;
-        dispatch({ type: 'fail', message: errorMessageFromBody(body, response.status) });
-        return;
+        if (signal.aborted) return outcomeOf();
+        fail(errorMessageFromBody(body, response.status));
+        return outcomeOf();
       }
 
       const { sawDone } = await readAgentStream(response.body, signal, handleFrame);
-      if (signal.aborted) return; // cancelled while reading: the reducer already says so
-      if (!sawDone) dispatch({ type: 'fail', message: CONNECTION_LOST });
+      if (signal.aborted) return outcomeOf(); // cancelled while reading: the reducer already says so
+      if (!sawDone) fail(CONNECTION_LOST);
     } catch (cause) {
-      if (signal.aborted) return; // cancel() already moved the reducer to 'cancelled'
-      dispatch({
-        type: 'fail',
-        message: cause instanceof TypeError
-          ? '無法連線到本機模型服務，請確認工作台仍在執行後重試。'
-          : '代理執行失敗，請重試。',
-      });
+      if (signal.aborted) return outcomeOf(); // cancel() already moved the reducer to 'cancelled'
+      fail(cause instanceof TypeError
+        ? '無法連線到本機模型服務，請確認工作台仍在執行後重試。'
+        : '代理執行失敗，請重試。');
     } finally {
       // After cancel() a newer run may own these; only the current run releases them.
       if (controllerRef.current === controller) { controllerRef.current = null; runningRef.current = false; }
     }
+    return outcomeOf();
   }, []);
 
   const cancel = useCallback(() => {

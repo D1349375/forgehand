@@ -78,6 +78,22 @@ Body fit lets you try a designed object on your real wrist before you print it. 
 - **Debug line.** Add `?fit=debug` to the address to show the tracking rate, the age of the mask, the light and the timings under the panel.
 - **Model download.** The first time fitting starts, the browser downloads the body segmentation model (about 16 MB, `selfie_multiclass_256x256`) from Google's public model storage.
 
+## Voice
+
+Voice lets you talk to the workbench. Press 語音 (Voice) in the toolbar at the top, then press **Start voice**. OpenAI's realtime model GPT-Live (`gpt-live-1.1`) listens over WebRTC and answers. When you ask for a design or a change, it hands the request to the same agent the typed panel uses, so the same tools, undo steps and limits apply. The agent's reply goes back to GPT-Live, which says it aloud and writes it in the transcript.
+
+- **What you need.** Put an OpenAI API key in the server's `.env` as `OPENAI_API_KEY`. The same key runs the `openai` model back end, so no second key is needed. The key's project must have access to GPT-Live. If it does not, the panel says so. Restart the app after you add the key. Without a key, the panel says voice needs a key and nothing starts.
+- **Before the first start.** The first press shows a short notice: your voice goes to OpenAI, OpenAI bills by the minute (about $0.05 a minute while active), the camera image is never sent, and the conversation is not saved. Agreeing is remembered in this browser. The microphone is requested only after you press, never on page load.
+- **Cost limits.** While the service is idle it moves the session to standby (about $0.02 a minute). A session stops by itself after two minutes with no speech and no agent work, and after ten minutes in total (about $0.50 at the active rate). The panel warns one minute before the ten-minute limit. Stop voice ends the session at once, and leaving the page closes it.
+- **What is sent.** While voice is on, your voice is sent to OpenAI. The text of each request, and the workbench state the agent needs, go to the model back end you chose (Codex CLI, Claude Code CLI or OpenAI), as typed requests do. The camera image never leaves the browser. Hand tracking runs on your machine. Model back ends receive only text and model data, never video. The transcript stays in the panel until the next start and is not saved.
+- **Languages.** The tested language is English. The panel and the notice are available in Traditional Chinese, but Chinese speech is experimental and has not been measured. Say your commands in English for the demo.
+- **Microphone.** Use a headset so the voice model does not hear its own answer through the speakers. The panel shows the microphone it uses. If no speech arrives within 20 seconds, it asks you to check the microphone choice in the browser.
+- **Voice and the agent.** Stopping voice while the agent is working cancels that run. Changes it already applied stay, and you can undo them. A typed request is never cancelled by voice.
+- **Standby is not a stop.** When the service pauses the session, the panel keeps it open.
+- **Tests never call OpenAI.** `npm run check` and `npm run test:e2e` use a fake voice peer and never call the service.
+- **Opt-in real check (spends money).** `npm run verify:voice` prints the estimated cost and does nothing else. It calls the real service only with `npm run verify:voice -- --confirm`, which runs the English demo (about $0.10, estimated from the per-minute price). `--scenario=all` runs the English demo, a Traditional Chinese check and a long-run check (about $0.25 in total). The check needs Windows speech voices (`en-US`, and `zh-TW` for the Chinese check), writes the sample audio and a JSON report to `artifacts/local/`, and stops the server it started. Run it only when you approve the cost. Check your OpenAI usage page for the real bill.
+- **Try it without spending money.** Run `npm run dev` and open the page. Press 語音 and then Start voice. Without a key, the panel reports that voice needs a key. The rest of the app works the same with or without a key.
+
 ## Export
 
 Press 匯出套件 to turn the workspace (or one assembly) into a kit you can print and assemble. The dialog builds every file in your browser, lists the problems it found, and 下載完整套件 saves one zip (each file can also be saved on its own).

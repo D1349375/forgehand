@@ -4,13 +4,14 @@
  * state, never part of the workspace and never an undo step.
  */
 
-export type PanelId = 'create' | 'part' | 'objects' | 'joints' | 'printer' | 'details' | 'export' | 'hand-debug' | 'fit';
+export type PanelId = 'create' | 'part' | 'objects' | 'joints' | 'printer' | 'details' | 'export' | 'hand-debug' | 'fit' | 'voice';
 
 /**
  * The order the right dock stacks its panels in. `hand-debug` floats above the tray and is not in the dock.
  * `export` is placed here, but its open flag is `exportRequest !== null` in `App`, not part of `PanelState`.
+ * `voice` sits right after `export`, at the top of the dock (voice decision 2026-12-03: it is opened from the HUD).
  */
-export const DOCK_ORDER: readonly PanelId[] = ['export', 'create', 'part', 'objects', 'joints', 'printer', 'details', 'fit'];
+export const DOCK_ORDER: readonly PanelId[] = ['export', 'voice', 'create', 'part', 'objects', 'joints', 'printer', 'details', 'fit'];
 
 /** What the opening and closing edges are computed from. `App` builds one from its state after every change. */
 export interface PanelContext {
@@ -30,6 +31,8 @@ export interface PanelContext {
   tryOn: boolean;
   /** Focus mode (requirement 14 b): on by hand, or by itself when hand control or 試戴 turns on. */
   focus: boolean;
+  /** The voice session is connecting or live. The focus edge keeps the voice panel open while this is true. */
+  voiceLive: boolean;
 }
 
 export interface PanelState {
@@ -38,7 +41,7 @@ export interface PanelState {
 }
 
 /** The panels whose open flag lives in `PanelState`. */
-const STATE_PANELS: readonly PanelId[] = ['create', 'part', 'objects', 'joints', 'printer', 'details', 'hand-debug', 'fit'];
+const STATE_PANELS: readonly PanelId[] = ['create', 'part', 'objects', 'joints', 'printer', 'details', 'hand-debug', 'fit', 'voice'];
 const isStatePanel = (id: PanelId): boolean => STATE_PANELS.includes(id);
 
 /** The state of a page that has just loaded: 生成與修改 is open for an empty workspace (R13). */
@@ -119,8 +122,13 @@ export function panelStep(state: PanelState, event: PanelEvent): PanelState {
       const triggers = panelTriggers(event.prev, event.next);
       let next = state;
       // The focus edge puts every panel away except 試戴量測, and collapses the agent panel (requirement 14 b).
+      // The voice panel stays open too while a voice session is connecting or live (voice R22, 2026-12-03 decision).
       if (!event.prev.focus && event.next.focus) {
-        for (const id of STATE_PANELS) if (id !== 'fit') next = withPanel(next, id, false);
+        for (const id of STATE_PANELS) {
+          if (id === 'fit') continue;
+          if (id === 'voice' && event.next.voiceLive) continue;
+          next = withPanel(next, id, false);
+        }
         if (next.agentExpanded) next = { ...next, agentExpanded: false };
       }
       for (const id of triggers.close) next = withPanel(next, id, false);
