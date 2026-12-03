@@ -20,7 +20,7 @@ Rules for every item, whichever way it is started:
 
 - [x] 1. Server: the voice session route, status route and configuration
   - Full instructions: the "Task 1" section below.
-- [ ] 2. Browser logic: transcript, request detection, commentary, session controller and WebRTC transport
+- [x] 2. Browser logic: transcript, request detection, commentary, session controller and WebRTC transport
   - Full instructions: the "Task 2" section below.
 - [ ] 3. The voice panel, the e2e specs with a fake peer, the opt-in real check and the README
   - Full instructions: the "Task 3" section below.
@@ -88,7 +88,7 @@ The server can turn a browser's SDP offer into a GPT-Live session without the ke
 
 ## Task 2 — Browser logic: transcript, request detection, commentary, session controller and WebRTC transport
 
-`[ ]`
+`[x]`
 
 All voice behaviour exists as tested modules with no React: merging transcripts, closing a request, building commentary, running a session (start, delegate, hold, stop, mute, idle, cap, lost connection), and the WebRTC transport that does the real browser calls through injected dependencies. Nothing is visible in the app yet, and no existing file changes.
 

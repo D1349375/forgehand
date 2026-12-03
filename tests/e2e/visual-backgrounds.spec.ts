@@ -69,6 +69,7 @@ for (const background of ['bright', 'dark', 'cluttered'] as const) {
     const video = viewport.locator('video');
     await expect.poll(() => video.evaluate((element: HTMLVideoElement) => element.videoWidth)).toBe(1280);
     // The camera turns hand control on, which enters focus mode and puts 生成與修改 away (workbench-ui 14 b): open it by its toggle.
+    await expect(page.locator('.workbench')).toHaveAttribute('data-focus', 'true');
     await openPanel(page, '生成與修改');
     await page.getByLabel('物件描述', { exact: true }).fill('紅色外殼、雙鏡頭、側電池與內部綠色板件');
     await page.getByRole('button', { name: '生成 3D 草案', exact: true }).click();
