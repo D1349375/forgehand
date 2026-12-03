@@ -176,7 +176,7 @@ export async function buildPieces(ws: Workspace, profile: PrinterProfile, input:
   const featureSkips = new Set<string>([...input.skipped].filter(id => ws.joints.some(joint => joint.id === id)));
   const jointFinding = (code: ExportFindingCode, joint: Joint, params: Params = {}): ExportFinding => ({
     severity: EXPORT_SEVERITY[code], code, source: 'export',
-    message: exportMessage(code, { ...jointSideNames(ws, joint), ...params }),
+    message: exportMessage(code, { ...jointSideNames(ws, joint, 'zh-TW'), ...params }),
     jointId: joint.id, step: steps.get(joint.id) ?? null, piece: null,
   });
 
@@ -374,7 +374,7 @@ export async function buildPieces(ws: Workspace, profile: PrinterProfile, input:
             });
           } else {
             const { mesh } = result;
-            for (const joint of fusedJoints[at]!) drafts.push({ code: 'JOINT_FUSED', params: jointSideNames(ws, joint), jointId: joint.id });
+            for (const joint of fusedJoints[at]!) drafts.push({ code: 'JOINT_FUSED', params: jointSideNames(ws, joint, 'zh-TW'), jointId: joint.id });
             for (const component of bought) {
               if (component.sealedIn !== null && members.some(item => item.part.id === component.sealedIn)) {
                 drafts.push({ code: 'COMPONENT_SEALED', params: { part: component.name }, jointId: null });

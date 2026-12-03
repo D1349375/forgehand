@@ -3,6 +3,7 @@ import { classRuns } from '../fit';
 import { CLASS_CHARS } from '../fit-constants';
 import { formatMm } from '../fit-text';
 import { defineText } from './define';
+import { quote } from './format';
 import type { Lang } from './lang';
 
 /**
@@ -472,3 +473,93 @@ export function cameraErrorText(lang: Lang, cameraMm: number, tapeMm: number, ca
   const verdict = Number(mm) === 0 ? text.same : difference < 0 ? text.smaller({ mm, percent }) : text.bigger({ mm, percent });
   return text.errorLine({ source: sourceName(lang, cameraSource), camera: formatMm(cameraMm), tape: formatMm(tapeMm), verdict });
 }
+
+/**
+ * The texts of the older `shared/fit-text.ts` exports (english-ui R13, R53). Those exports keep their names and
+ * their Chinese output as wrappers over this table; `fit-text.ts` reads it only inside functions, because this file
+ * imports `formatMm` from `fit-text.ts`. Parameters are flat strings, so the sample test can run every leaf.
+ */
+export const FIT_MESSAGES = defineText({
+  'zh-TW': {
+    source: { estimate: '相機估計', card: '卡片校正', tape: '捲尺' },
+    side: { back: '手背側', thumb: '拇指側', palm: '掌心側', little: '小指側' },
+    classes: { fits: '合適', presses: '壓迫', loose: '偏鬆' },
+    clearance: { snug: '貼合', comfort: '舒適', loose: '寬鬆', custom: '自訂' },
+    closure: { closed: '封閉', open: '開口', clasp: '有扣環或可打開' },
+    direction: { small: '偏小', large: '偏大' },
+    measured: (p: { value: string; spread: string; source: string }) => `${p.value} mm${p.spread}（${p.source}）`,
+    thicknessAssumed: '厚度依一般比例估計',
+    tapeRange: (p: { min: string; max: string }) => `請輸入 ${p.min}–${p.max} mm 之間的數值。`,
+    tapeInconsistent: '寬度（或厚度）與周長對不起來，請檢查輸入的數值。',
+    wristResult: (p: { width: string; thickness: string; circumference: string }) => `寬 ${p.width} mm · 厚 ${p.thickness} mm · 周長 ${p.circumference}`,
+    cameraError: (p: { source: string; camera: string; tape: string; verdict: string }) => `${p.source} ${p.camera} mm，捲尺 ${p.tape} mm，${p.verdict}`,
+    cameraSame: '相機與捲尺相同',
+    cameraOff: (p: { direction: string; diff: string; percent: string }) => `相機${p.direction} ${p.diff} mm（${p.percent}%）`,
+    closureTitle: '開合方式',
+    cannotPass: '封閉手環的內圍小於手掌最寬處，戴不進去。可加大內圍或改成有扣環。',
+    cannotPassState: '套不過手掌',
+    axisBlocked: '環內有零件擋住',
+    noRing: '這個物件沒有環繞手腕的部分，只顯示位置。',
+    inner: (p: { inner: string; wrist: string; spare: string }) => `內圍 ${p.inner} mm · 手腕 ${p.wrist}· 餘量 ${p.spare} mm`,
+    opening: (p: { deg: string; side: string }) => `開口 ${p.deg}°（${p.side}）`,
+    tightest: (p: { mm: string; side: string }) => `最緊 ${p.mm} mm（${p.side}）`,
+    loosest: (p: { mm: string; side: string }) => `最鬆 ${p.mm} mm（${p.side}）`,
+    range: (p: { cls: string; side: string; from: string; to: string }) => `${p.cls}：${p.side} ${p.from}°–${p.to}°`,
+    noMeasurement: '還沒有手腕尺寸。請先在試戴面板量測手腕或輸入捲尺數值。',
+    noRingToFit: '找不到可以環繞手腕的零件。請先指定環形零件，或讓物件有一個環。',
+    fitOutOfRange: '調整後的尺寸超出零件的限制。請換一個環形零件、縮小餘量，或請 AI 調整。',
+    resizeRound: '環的方向不是正對手腕，已改成圓形內圈。',
+    jointNotFollowed: '接合的物件沒有跟著移動，請檢查接合位置。',
+    resizeExplanation: (p: { part: string }) => `調整環形零件「${p.part}」的內圍以符合手腕。`,
+    resizeButton: '調整為合適尺寸',
+    resizeNeedsAi: '這個形狀請交給 AI 調整。',
+    listSeparator: '；',
+    fitResult: {
+      adjustedInner: (p: { inner: string; wrist: string; spare: string; preset: string }) => `已調整：內圍 ${p.inner} mm，手腕 ${p.wrist}，餘量 ${p.spare} mm（${p.preset}）。`,
+      adjustedOpening: (p: { opening: string; wrist: string }) => `已調整：${p.opening}，手腕 ${p.wrist}。`,
+      allFit: '全部角度合適。',
+      someProblems: (p: { problems: string }) => `還有地方不合適（${p.problems}）。可以再試一次。`,
+    },
+  },
+  en: {
+    source: { estimate: 'camera estimate', card: 'card calibration', tape: 'tape measure' },
+    side: { back: 'back of the hand', thumb: 'thumb side', palm: 'palm side', little: 'little-finger side' },
+    classes: { fits: 'fits', presses: 'presses', loose: 'loose' },
+    clearance: { snug: 'snug', comfort: 'comfortable', loose: 'loose', custom: 'custom' },
+    closure: { closed: 'closed', open: 'open', clasp: 'has a clasp or opens' },
+    direction: { small: 'smaller', large: 'larger' },
+    measured: p => `${p.value} mm${p.spread} (${p.source})`,
+    thicknessAssumed: 'Thickness is estimated from typical proportions.',
+    tapeRange: p => `Enter a value between ${p.min} and ${p.max} mm.`,
+    tapeInconsistent: 'The width (or thickness) does not match the circumference. Check the values you entered.',
+    wristResult: p => `Width ${p.width} mm · thickness ${p.thickness} mm · circumference ${p.circumference}`,
+    cameraError: p => `${p.source} ${p.camera} mm, tape ${p.tape} mm, ${p.verdict}`,
+    cameraSame: 'The camera and the tape agree',
+    cameraOff: p => `The camera reads ${p.direction} by ${p.diff} mm (${p.percent}%)`,
+    closureTitle: 'Closure',
+    cannotPass: 'A closed bracelet has an inside smaller than the widest part of the hand, so it cannot go on. Make the inside bigger or use a clasp.',
+    cannotPassState: "Won't pass over the hand",
+    axisBlocked: 'A part inside the ring is in the way',
+    noRing: 'This object has no part that goes around the wrist. Only its position is shown.',
+    inner: p => `Inside ${p.inner} mm · wrist ${p.wrist} · spare ${p.spare} mm`,
+    opening: p => `Opening ${p.deg}° (${p.side})`,
+    tightest: p => `Tightest ${p.mm} mm (${p.side})`,
+    loosest: p => `Loosest ${p.mm} mm (${p.side})`,
+    range: p => `${p.cls}: ${p.side} ${p.from}°–${p.to}°`,
+    noMeasurement: 'No wrist size yet. Measure the wrist in the try-on panel, or enter a tape value.',
+    noRingToFit: 'No part goes around the wrist. Set a ring part first, or give the object a ring.',
+    fitOutOfRange: 'The adjusted size is outside the limits of the part. Try another ring part, reduce the spare, or ask the AI to adjust.',
+    resizeRound: 'The ring does not face the wrist, so its inside was changed to a round opening.',
+    jointNotFollowed: 'The joined object did not move with it. Check the joint position.',
+    resizeExplanation: p => `Adjust the inside of the ring part ${quote('en', p.part)} to fit the wrist.`,
+    resizeButton: 'Resize to fit',
+    resizeNeedsAi: 'Ask the AI to resize this shape.',
+    listSeparator: '; ',
+    fitResult: {
+      adjustedInner: p => `Adjusted: inside ${p.inner} mm, wrist ${p.wrist}, spare ${p.spare} mm (${p.preset}).`,
+      adjustedOpening: p => `Adjusted: ${p.opening}, wrist ${p.wrist}.`,
+      allFit: 'All angles fit.',
+      someProblems: p => `Some places do not fit (${p.problems}). You can try again.`,
+    },
+  },
+});

@@ -1,4 +1,7 @@
 import { z } from 'zod';
+import { MODEL_TEXT } from './i18n/model';
+import { joinList } from './i18n/format';
+import type { Lang } from './i18n/lang';
 import { PartSchema, validateModel, type ModelSpec, type Part } from './model';
 
 const text = z.string().trim().min(1).max(500);
@@ -55,8 +58,40 @@ export const EditResultSchema = z.strictObject({
   requestId: z.string().min(1).max(100),
 });
 
+export type EditErrorCode =
+  | 'CONFIRM_WITH_EDITS' | 'DUPLICATE_OPERATION' | 'REMOVE_WITH_PART' | 'UPSERT_WITHOUT_PART' | 'NOT_APPLIED'
+  | 'REMOVE_UNKNOWN_PART' | 'ORPHAN' | 'NO_PARTS' | 'NO_CHANGE' | 'INVALID_RESULT';
+
+/** What an edit error names: a part id, or a part name (user content). Only some codes use either. */
+export interface EditErrorParams { id?: string; name?: string }
+
+/**
+ * The text of an edit error in one language (english-ui R13, R46). `INVALID_RESULT` is always the fixed text:
+ * the validator's own message is not shown.
+ */
+export function editErrorText(error: { code: EditErrorCode; params: EditErrorParams }, lang: Lang): string {
+  const words = MODEL_TEXT[lang].edit;
+  const id = error.params.id ?? '';
+  switch (error.code) {
+    case 'CONFIRM_WITH_EDITS': return words.confirmWithEdits;
+    case 'DUPLICATE_OPERATION': return words.duplicateOperation({ id });
+    case 'REMOVE_WITH_PART': return words.removeWithPart;
+    case 'UPSERT_WITHOUT_PART': return words.upsertWithoutPart;
+    case 'NOT_APPLIED': return words.notApplied;
+    case 'REMOVE_UNKNOWN_PART': return words.removeUnknownPart({ id });
+    case 'ORPHAN': return words.orphan({ name: error.params.name ?? '' });
+    case 'NO_PARTS': return words.noParts;
+    case 'NO_CHANGE': return words.noChange;
+    case 'INVALID_RESULT': return words.invalidResult;
+  }
+}
+
+/** A failed edit. `code` is the machine value; the message is the Traditional Chinese text. */
 export class EditError extends Error {
-  constructor(message: string) { super(message); this.name = 'EditError'; }
+  constructor(readonly code: EditErrorCode, readonly params: EditErrorParams = {}) {
+    super(editErrorText({ code, params }, 'zh-TW'));
+    this.name = 'EditError';
+  }
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -65,15 +100,15 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 export function validateEditPlan(input: unknown): EditPlan {
   const plan = EditPlanSchema.parse(input);
   if (plan.status !== 'applied') {
-    if (plan.operations.length || plan.name || plan.summary || plan.assumptions) throw new EditError('需要確認或無法處理的回覆不可附帶修改。');
+    if (plan.operations.length || plan.name || plan.summary || plan.assumptions) throw new EditError('CONFIRM_WITH_EDITS');
     return plan;
   }
   const seen = new Set<string>();
   for (const operation of plan.operations) {
-    if (seen.has(operation.partId)) throw new EditError(`同一個零件不可在一次修改中出現兩次：${operation.partId}`);
+    if (seen.has(operation.partId)) throw new EditError('DUPLICATE_OPERATION', { id: operation.partId });
     seen.add(operation.partId);
-    if (operation.op === 'remove' && operation.part !== null) throw new EditError('刪除零件不可附帶零件資料。');
-    if (operation.op === 'upsert' && (operation.part === null || operation.part.id !== operation.partId)) throw new EditError('新增或修改零件必須附上 ID 一致的完整零件資料。');
+    if (operation.op === 'remove' && operation.part !== null) throw new EditError('REMOVE_WITH_PART');
+    if (operation.op === 'upsert' && (operation.part === null || operation.part.id !== operation.partId)) throw new EditError('UPSERT_WITHOUT_PART');
   }
   return plan;
 }
@@ -84,7 +119,7 @@ export function validateEditPlan(input: unknown): EditPlan {
  */
 export function applyEditPlan(model: ModelSpec, input: EditPlan): AppliedEdit {
   const plan = validateEditPlan(input);
-  if (plan.status !== 'applied') throw new EditError('這次回覆沒有可套用的修改。');
+  if (plan.status !== 'applied') throw new EditError('NOT_APPLIED');
   const parts = model.parts.map(part => ({ ...part }));
   const index = new Map(parts.map((part, position) => [part.id, position]));
   const changes: EditChanges = { added: [], updated: [], removed: [], modelFields: false };
@@ -92,7 +127,7 @@ export function applyEditPlan(model: ModelSpec, input: EditPlan): AppliedEdit {
   for (const operation of plan.operations) {
     const position = index.get(operation.partId);
     if (operation.op === 'remove') {
-      if (position === undefined) throw new EditError(`找不到要刪除的零件：${operation.partId}`);
+      if (position === undefined) throw new EditError('REMOVE_UNKNOWN_PART', { id: operation.partId });
       removed.add(operation.partId);
       changes.removed.push(operation.partId);
     } else if (position === undefined) {
@@ -113,13 +148,13 @@ export function applyEditPlan(model: ModelSpec, input: EditPlan): AppliedEdit {
   };
   changes.modelFields = next.name !== model.name || next.summary !== model.summary || !same(next.assumptions, model.assumptions);
   const orphan = next.parts.find(part => part.parentId !== null && removed.has(part.parentId));
-  if (orphan) throw new EditError(`「${orphan.name}」仍依附在被刪除的零件上，請一併處理子零件。`);
-  if (!next.parts.length) throw new EditError('修改後模型不可沒有任何零件。');
+  if (orphan) throw new EditError('ORPHAN', { name: orphan.name });
+  if (!next.parts.length) throw new EditError('NO_PARTS');
   if (!changes.added.length && !changes.updated.length && !changes.removed.length && !changes.modelFields) {
-    throw new EditError('這次修改沒有改變任何內容。');
+    throw new EditError('NO_CHANGE');
   }
   try { return { model: validateModel(next), changes }; }
-  catch (error) { throw new EditError(`修改後的模型未通過驗證：${error instanceof Error ? error.message.slice(0, 200) : '格式錯誤'}`); }
+  catch { throw new EditError('INVALID_RESULT'); }
 }
 
 /**
@@ -139,13 +174,14 @@ export function editConflicts(base: ModelSpec, current: ModelSpec, plan: EditPla
   return conflicts;
 }
 
-/** Human-readable change summary in Traditional Chinese. */
-export function describeChanges(before: ModelSpec, after: ModelSpec, changes: EditChanges): string {
+/** Human-readable change summary, in the language of the call (english-ui R13). Part names are user content. */
+export function describeChanges(before: ModelSpec, after: ModelSpec, changes: EditChanges, lang: Lang): string {
   const name = (model: ModelSpec, id: string) => model.parts.find(part => part.id === id)?.name ?? id;
+  const words = MODEL_TEXT[lang].changes;
   const lines: string[] = [];
-  if (changes.added.length) lines.push(`新增 ${changes.added.map(id => name(after, id)).join('、')}`);
-  if (changes.updated.length) lines.push(`調整 ${changes.updated.map(id => name(after, id)).join('、')}`);
-  if (changes.removed.length) lines.push(`刪除 ${changes.removed.map(id => name(before, id)).join('、')}`);
-  if (changes.modelFields) lines.push('更新模型說明');
-  return lines.join('；');
+  if (changes.added.length) lines.push(words.added({ names: joinList(lang, changes.added.map(id => name(after, id))) }));
+  if (changes.updated.length) lines.push(words.updated({ names: joinList(lang, changes.updated.map(id => name(after, id))) }));
+  if (changes.removed.length) lines.push(words.removed({ names: joinList(lang, changes.removed.map(id => name(before, id))) }));
+  if (changes.modelFields) lines.push(words.modelFields);
+  return lines.join(words.separator);
 }

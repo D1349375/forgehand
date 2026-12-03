@@ -553,7 +553,7 @@ export default function App() {
       const edited = replaceModel(before, target.id, model, { source: result.source, providerModel: result.model });
       store.dispatch({ type: 'commit', next: selectParts(edited, target.id, [...changes.added, ...changes.updated]), before });
       timingRef.current = { objectId: target.id, startedAt };
-      setEditSummary({ changes: describeChanges(target.model, model, changes), explanation: plan.explanation });
+      setEditSummary({ changes: describeChanges(target.model, model, changes, 'zh-TW'), explanation: plan.explanation });
       setInstruction('');
       setMessage(`修改已套用，可按「復原」回到上一步。${cascadeNotice(before, edited)}`);
     } catch (cause) {

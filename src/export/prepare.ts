@@ -122,7 +122,7 @@ export async function prepareKit(input: KitInput): Promise<PreparedKit> {
   const glb = input.writeGlb ? await input.writeGlb(scoped.objects) : null;
   throwIfAborted();
 
-  const sheetSteps = assemblyNotes(scoped, profile, features).map((note, index) => ({
+  const sheetSteps = assemblyNotes(scoped, profile, 'zh-TW', features).map((note, index) => ({
     number: index + 1, text: note.text, problem: skipped.has(note.jointId),
   }));
   const text = (path: string, mime: string, content: string): KitFile => ({ path, bytes: strToU8(content), mime });

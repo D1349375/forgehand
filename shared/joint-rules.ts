@@ -2,17 +2,21 @@ import * as THREE from 'three';
 import { partBoxes, worldMatrices } from './bounds';
 import { jointFeatures, partThickness, type FeatureProblem, type FeatureSet, type JointFeature } from './features';
 import type { Joint, JointMethod, JointNeeds, JointSide } from './joint';
-import { MATERIALS, type MaterialId, type Rating } from './materials';
+import { MATERIALS, materialLabel, type MaterialId, type Rating } from './materials';
 import type { Part } from './model';
 import type { PrinterProfile } from './printer';
-import { GLUES, type GlueId } from './standard-parts';
+import type { GlueId } from './standard-parts';
 import { findObject, WorkspaceError, type SceneObject, type Workspace } from './workspace';
+import { JOINT_TEXT, type FindingArgs } from './i18n/joints';
+import type { Lang } from './i18n/lang';
 
 /**
  * Checks and recommendations for joints (assembly-joints requirements 39 to 42,
  * design 6.1 and 6.2). Pure: only Three.js math classes, no DOM, no model calls.
- * Checks are advisory; they never block a joint. Messages are fixed Traditional
- * Chinese text and never contain object, part or joint ids.
+ * Checks are advisory; they never block a joint. A finding carries a code and
+ * parameters (english-ui R55); `findingText` and `reasonText` render them in a language.
+ * The `message` field and the `reasons` strings are the Traditional Chinese text, kept for
+ * existing callers and tests. Messages never contain object, part or joint ids.
  */
 
 export type FindingCode =
@@ -22,7 +26,21 @@ export type FindingCode =
 
 export type Severity = 'error' | 'warning' | 'info';
 
-export interface Finding { jointId: string; severity: Severity; code: FindingCode; message: string }
+/** The item word of a finding: a key of the joint table, rendered in the message's language. */
+export type ItemKey = keyof (typeof JOINT_TEXT)['zh-TW']['items'];
+
+/** The values a finding needs. Ids and codes, not text. An unused field keeps its empty value. */
+export interface FindingParams {
+  n: number;
+  item: ItemKey | '';
+  /** A part name (user content), already qualified with its object's name when needed. */
+  part: string;
+  material: MaterialId | '';
+  glue: GlueId | '';
+  sameObject: boolean;
+}
+
+export interface Finding { jointId: string; severity: Severity; code: FindingCode; params: FindingParams; message: string }
 
 export const FINDING_SEVERITY: Record<FindingCode, Severity> = {
   APART: 'error', NO_FACE: 'error', NO_ROOM: 'error', TOO_THIN: 'error', NO_LENGTH: 'error', OVERLAP: 'error', COMPONENT_FEATURE: 'error',
@@ -30,38 +48,43 @@ export const FINDING_SEVERITY: Record<FindingCode, Severity> = {
   SAME_MATERIAL: 'info', NO_MATERIAL: 'info', PETG_EXTRA: 'info', RESIN_PROFILE: 'info', MACHINED: 'info', BOSS_ADDED: 'info', THROUGH_HOLE: 'info',
 };
 
-/** Words that fill the `{item}` slot of a message. */
-const ITEM = { insert: '熱壓螺母', counterbore: '螺絲頭沉孔', magnet: '磁鐵', pin: '定位銷', screw: '螺絲', joint: '接合' } as const;
+const NO_PARAMS: FindingParams = { n: 0, item: '', part: '', material: '', glue: '', sameObject: false };
 
-interface MessageParams { n: number; item: string; part: string; material: string; glue: string; sameObject: boolean }
+interface FindingDraft { code: FindingCode; params: FindingParams }
 
-/** The fixed message of every finding code (design 6.1). */
-export const FINDING_MESSAGES: Record<FindingCode, (p: MessageParams) => string> = {
-  APART: p => (p.sameObject ? '接合面已分開，請調整零件。' : '已分開，可按「重新對齊」。'),
-  NO_FACE: () => '接合面已不存在，請刪除這個接合。',
-  NO_ROOM: p => `接合面太小，放不下 ${p.n} 個${p.item}。`,
-  TOO_THIN: p => `「${p.part}」太薄，放不下${p.item}。`,
-  NO_LENGTH: p => `沒有合適長度的標準${p.item}。`,
-  OVERLAP: () => '與另一個接合的孔位重疊。',
-  COMPONENT_FEATURE: p => `「${p.part}」是外購件，無法加工${p.item}。`,
-  GLUE_POOR: p => `「${p.material}」不易用${p.glue}黏合。`,
-  SOLVENT_NOT_ABS: () => '溶劑黏合只適用於兩側都是 ABS。',
-  METAL_GLUE: () => '金屬與塑膠建議用螺絲或銷固定。',
-  INSERT_UNSUITABLE: p => `「${p.material}」不適合熱壓螺母。`,
-  BOSS_COLLIDES: p => `螺柱會碰到「${p.part}」。`,
-  SAME_MATERIAL: () => '同材質接合最容易。',
-  NO_MATERIAL: () => '未指定材料，先以一般 FDM 塑膠估算。',
-  PETG_EXTRA: p => `PETG 已加大配合間隙 ${p.n} mm。`,
-  RESIN_PROFILE: () => '列印設定是依 FDM 調整的，樹脂列印請另行測試。',
-  MACHINED: () => '金屬零件需另行加工。',
-  BOSS_ADDED: () => '已在背面加上螺柱。',
-  THROUGH_HOLE: () => '螺絲孔貫穿到背面。',
+const draft = (code: FindingCode, params: Partial<FindingParams> = {}): FindingDraft => ({ code, params: { ...NO_PARAMS, ...params } });
+
+/** The text of a finding in one language (english-ui R55). `message` on a `Finding` is `findingText(…, 'zh-TW')`. */
+export function findingText(finding: Pick<Finding, 'code' | 'params'>, lang: Lang): string {
+  const p = finding.params;
+  const words = JOINT_TEXT[lang];
+  return words.findings[finding.code]({
+    n: p.n,
+    item: p.item ? words.items[p.item] : '',
+    itemPlural: p.item ? words.itemsPlural[p.item] : '',
+    part: p.part,
+    material: p.material ? materialLabel(p.material, lang) : '',
+    glue: p.glue ? words.glues[p.glue] : '',
+    sameObject: p.sameObject,
+  });
+}
+
+/**
+ * The Traditional Chinese text of each code, with the item, material and glue already as text: the shape of the
+ * old table, kept so existing callers and tests keep working. New code uses `findingText`.
+ */
+const zhFinding = (code: FindingCode) => (p: Omit<FindingArgs, 'itemPlural'>): string =>
+  JOINT_TEXT['zh-TW'].findings[code]({ ...p, itemPlural: p.item });
+export const FINDING_MESSAGES: Record<FindingCode, (p: Omit<FindingArgs, 'itemPlural'>) => string> = {
+  APART: zhFinding('APART'), NO_FACE: zhFinding('NO_FACE'), NO_ROOM: zhFinding('NO_ROOM'), TOO_THIN: zhFinding('TOO_THIN'),
+  NO_LENGTH: zhFinding('NO_LENGTH'), OVERLAP: zhFinding('OVERLAP'), COMPONENT_FEATURE: zhFinding('COMPONENT_FEATURE'),
+  GLUE_POOR: zhFinding('GLUE_POOR'), SOLVENT_NOT_ABS: zhFinding('SOLVENT_NOT_ABS'), METAL_GLUE: zhFinding('METAL_GLUE'),
+  INSERT_UNSUITABLE: zhFinding('INSERT_UNSUITABLE'), BOSS_COLLIDES: zhFinding('BOSS_COLLIDES'), SAME_MATERIAL: zhFinding('SAME_MATERIAL'),
+  NO_MATERIAL: zhFinding('NO_MATERIAL'), PETG_EXTRA: zhFinding('PETG_EXTRA'), RESIN_PROFILE: zhFinding('RESIN_PROFILE'),
+  MACHINED: zhFinding('MACHINED'), BOSS_ADDED: zhFinding('BOSS_ADDED'), THROUGH_HOLE: zhFinding('THROUGH_HOLE'),
 };
 
 const SEVERITY_RANK: Record<Severity, number> = { error: 0, warning: 1, info: 2 };
-
-const message = (code: FindingCode, params: Partial<MessageParams> = {}) =>
-  FINDING_MESSAGES[code]({ n: 0, item: '', part: '', material: '', glue: '', sameObject: false, ...params });
 
 // ---------------------------------------------------------------------------
 // Sides
@@ -92,32 +115,30 @@ export function sideInfo(ws: Workspace, side: JointSide, tag: 'a' | 'b'): SideIn
 /** A part's name for a message: qualified with its object's name when the joint joins two objects. */
 export const partName = (info: SideInfo, crossObject: boolean) => (crossObject ? `${info.object.model.name}・${info.part.name}` : info.part.name);
 
-const materialLabel = (material: MaterialId) => MATERIALS[material].label;
-
-/** The item a method puts on a side, for `TOO_THIN` and `COMPONENT_FEATURE` messages. */
-function itemOn(method: JointMethod, tag: 'a' | 'b'): string {
+/** The item a method puts on a side, for `TOO_THIN` and `COMPONENT_FEATURE` findings. */
+function itemOn(method: JointMethod, tag: 'a' | 'b'): ItemKey {
   switch (method.kind) {
-    case 'screw-insert': return tag === method.insertSide ? ITEM.insert : ITEM.counterbore;
-    case 'magnet': return ITEM.magnet;
-    case 'pin': return ITEM.pin;
-    case 'glue': return ITEM.joint;
+    case 'screw-insert': return tag === method.insertSide ? 'insert' : 'counterbore';
+    case 'magnet': return 'magnet';
+    case 'pin': return 'pin';
+    case 'glue': return 'joint';
   }
 }
 
-/** The fixed message of a feature problem of a joint. */
-function problemMessage(sides: { a: SideInfo | null; b: SideInfo | null }, joint: Pick<Joint, 'a' | 'b' | 'method'>, problem: FeatureProblem): string {
+/** The finding of a feature problem of a joint. */
+function problemFinding(sides: { a: SideInfo | null; b: SideInfo | null }, joint: Pick<Joint, 'a' | 'b' | 'method'>, problem: FeatureProblem): FindingDraft {
   const crossObject = joint.a.objectId !== joint.b.objectId;
   const info = problem.side ? sides[problem.side] : null;
   const part = info ? partName(info, crossObject) : '';
   const method = joint.method;
   switch (problem.code) {
-    case 'APART': return message('APART', { sameObject: !crossObject });
-    case 'NO_FACE': return message('NO_FACE');
-    case 'OVERLAP': return message('OVERLAP');
-    case 'NO_ROOM': return message('NO_ROOM', { n: method.kind === 'glue' ? 1 : method.count, item: method.kind === 'screw-insert' ? ITEM.insert : itemOn(method, 'a') });
-    case 'NO_LENGTH': return message('NO_LENGTH', { item: method.kind === 'pin' ? ITEM.pin : ITEM.screw });
-    case 'TOO_THIN': return message('TOO_THIN', { part, item: problem.side ? itemOn(method, problem.side) : ITEM.joint });
-    case 'COMPONENT_FEATURE': return message('COMPONENT_FEATURE', { part, item: problem.side ? itemOn(method, problem.side) : ITEM.joint });
+    case 'APART': return draft('APART', { sameObject: !crossObject });
+    case 'NO_FACE': return draft('NO_FACE');
+    case 'OVERLAP': return draft('OVERLAP');
+    case 'NO_ROOM': return draft('NO_ROOM', { n: method.kind === 'glue' ? 1 : method.count, item: method.kind === 'screw-insert' ? 'insert' : itemOn(method, 'a') });
+    case 'NO_LENGTH': return draft('NO_LENGTH', { item: method.kind === 'pin' ? 'pin' : 'screw' });
+    case 'TOO_THIN': return draft('TOO_THIN', { part, item: problem.side ? itemOn(method, problem.side) : 'joint' });
+    case 'COMPONENT_FEATURE': return draft('COMPONENT_FEATURE', { part, item: problem.side ? itemOn(method, problem.side) : 'joint' });
   }
 }
 
@@ -183,16 +204,21 @@ export function checkJoints(ws: Workspace, profile: PrinterProfile, features: Fe
   for (const joint of ws.joints) {
     const set = features.joints.get(joint.id);
     const found = new Map<string, Finding>();
-    const add = (code: FindingCode, text: string) => {
+    const add = (code: FindingCode, partial: Partial<FindingParams> = {}) => {
+      const params: FindingParams = { ...NO_PARAMS, ...partial };
+      const text = findingText({ code, params }, 'zh-TW');
       const key = `${code}|${text}`;
-      if (!found.has(key)) found.set(key, { jointId: joint.id, severity: FINDING_SEVERITY[code], code, message: text });
+      if (!found.has(key)) found.set(key, { jointId: joint.id, severity: FINDING_SEVERITY[code], code, params, message: text });
     };
     const a = sideInfo(ws, joint.a, 'a');
     const b = sideInfo(ws, joint.b, 'b');
     const sides = { a, b };
-    for (const problem of set?.problems ?? []) add(problem.code, problemMessage(sides, joint, problem));
+    for (const problem of set?.problems ?? []) {
+      const problemDraft = problemFinding(sides, joint, problem);
+      add(problemDraft.code, problemDraft.params);
+    }
     if (!set || !a || !b || set.problems.some(problem => problem.code === 'NO_FACE')) {
-      if (!set || !a || !b) add('NO_FACE', message('NO_FACE'));
+      if (!set || !a || !b) add('NO_FACE');
       result.set(joint.id, sortFindings([...found.values()]));
       continue;
     }
@@ -204,40 +230,39 @@ export function checkJoints(ws: Workspace, profile: PrinterProfile, features: Fe
 
     if (method.kind === 'glue') {
       if (method.glue === 'solvent') {
-        if (!infos.every(info => info.kind !== 'component' && info.material !== null && MATERIALS[info.material].solvent === 'abs')) add('SOLVENT_NOT_ABS', message('SOLVENT_NOT_ABS'));
+        if (!infos.every(info => info.kind !== 'component' && info.material !== null && MATERIALS[info.material].solvent === 'abs')) add('SOLVENT_NOT_ABS');
       } else {
-        const label = GLUES[method.glue].label;
         const poor = new Set(infos.filter(info => info.kind !== 'component' && info.material !== null && MATERIALS[info.material].glue[method.glue] === 'poor').map(info => info.material!));
-        for (const material of poor) add('GLUE_POOR', message('GLUE_POOR', { material: materialLabel(material), glue: label }));
+        for (const material of poor) add('GLUE_POOR', { material, glue: method.glue });
       }
       const metal = infos.some(info => info.kind === 'metal');
-      if (metal && printed.length > 0) add('METAL_GLUE', message('METAL_GLUE'));
+      if (metal && printed.length > 0) add('METAL_GLUE');
     }
     if (method.kind === 'screw-insert') {
       const insertSide = method.insertSide === 'a' ? a : b;
       if (insertSide.kind === 'printed' && insertSide.material !== null && !MATERIALS[insertSide.material].inserts) {
-        add('INSERT_UNSUITABLE', message('INSERT_UNSUITABLE', { material: materialLabel(insertSide.material) }));
+        add('INSERT_UNSUITABLE', { material: insertSide.material });
       }
     }
 
-    if (printed.some(info => info.material === null)) add('NO_MATERIAL', message('NO_MATERIAL'));
-    if (crossObject && a.kind !== 'component' && b.kind !== 'component' && a.material !== null && a.material === b.material) add('SAME_MATERIAL', message('SAME_MATERIAL'));
-    if (printed.some(info => info.material === 'resin')) add('RESIN_PROFILE', message('RESIN_PROFILE'));
+    if (printed.some(info => info.material === null)) add('NO_MATERIAL');
+    if (crossObject && a.kind !== 'component' && b.kind !== 'component' && a.material !== null && a.material === b.material) add('SAME_MATERIAL');
+    if (printed.some(info => info.material === 'resin')) add('RESIN_PROFILE');
 
     const list = set.features;
     if (profile.petgExtra > 0 && list.some(feature => feature.fit !== 'none' && feature.made === 'printed' && findObject(ws, feature.objectId)?.material === 'petg')) {
-      add('PETG_EXTRA', message('PETG_EXTRA', { n: Number(trimNumber(profile.petgExtra)) }));
+      add('PETG_EXTRA', { n: Number(trimNumber(profile.petgExtra)) });
     }
-    if (list.some(feature => feature.made === 'machined')) add('MACHINED', message('MACHINED'));
-    if (list.some(feature => feature.kind === 'boss')) add('BOSS_ADDED', message('BOSS_ADDED'));
+    if (list.some(feature => feature.made === 'machined')) add('MACHINED');
+    if (list.some(feature => feature.kind === 'boss')) add('BOSS_ADDED');
     if (method.kind === 'screw-insert' && list.some(feature => feature.side === method.insertSide && feature.through && (feature.kind === 'clearance-hole' || feature.kind === 'tapped-hole'))) {
-      add('THROUGH_HOLE', message('THROUGH_HOLE'));
+      add('THROUGH_HOLE');
     }
     for (const boss of list.filter(feature => feature.kind === 'boss')) {
       const owner = boss.side === 'a' ? a : b;
       const object = owner.object;
       for (const part of bossCollisions(ws, boss)) {
-        add('BOSS_COLLIDES', message('BOSS_COLLIDES', { part: crossObject ? `${object.model.name}・${part.name}` : part.name }));
+        add('BOSS_COLLIDES', { part: crossObject ? `${object.model.name}・${part.name}` : part.name });
       }
     }
     result.set(joint.id, sortFindings([...found.values()]));
@@ -255,7 +280,29 @@ function sortFindings(findings: Finding[]): Finding[] {
 // 6.2 Recommendations
 // ---------------------------------------------------------------------------
 
-export interface Recommendation { method: JointMethod; ok: boolean; reasons: string[] }
+/** Keys of the recommendation reasons that are plain text in the joint table. */
+type TextReasonKey = Exclude<keyof (typeof JOINT_TEXT)['zh-TW']['reasons'], 'insertUnsuitable'>;
+
+/**
+ * One reason of a recommendation: a reason key of the joint table, an unsuitable insert material, or
+ * a finding (for example `METAL_GLUE`). `reasonText` renders it; the recommendation also keeps the
+ * Traditional Chinese strings in `reasons`.
+ */
+export type Reason =
+  | { code: TextReasonKey }
+  | { code: 'insertUnsuitable'; material: MaterialId }
+  | { code: 'finding'; finding: FindingCode; params: FindingParams };
+
+/** The text of one recommendation reason in one language (english-ui R55). */
+export function reasonText(reason: Reason, lang: Lang): string {
+  switch (reason.code) {
+    case 'insertUnsuitable': return JOINT_TEXT[lang].reasons.insertUnsuitable({ material: materialLabel(reason.material, lang) });
+    case 'finding': return findingText({ code: reason.finding, params: reason.params }, lang);
+    default: return JOINT_TEXT[lang].reasons[reason.code];
+  }
+}
+
+export interface Recommendation { method: JointMethod; ok: boolean; reasons: string[]; reasonCodes: Reason[] }
 
 type Kind = JointMethod['kind'];
 type Load = NonNullable<JointNeeds['load']>;
@@ -283,21 +330,18 @@ export const NEEDS_ORDER: Record<Disassembly, Record<Load, readonly Kind[]>> = {
 const ASSUMED_LOAD: Load = 'medium';
 const ASSUMED_DISASSEMBLY: Disassembly = 'sometimes';
 
-const ASSUMPTION_REASON = {
-  both: '尚未得知負重與拆裝需求，先假設中等負重、偶爾拆裝。',
-  load: '尚未得知負重需求，先假設中等負重。',
-  disassembly: '尚未得知拆裝需求，先假設偶爾拆裝。',
-} as const;
-
-const KIND_REASON: Record<Kind, string> = {
-  'screw-insert': '螺絲配熱壓螺母最牢固，也能重複拆裝。',
-  magnet: '磁鐵拆裝最方便，適合輕負重。',
-  pin: '定位銷對位準確，壓入後很牢固。',
-  glue: '膠合不需加工，但之後無法拆開。',
+const ASSUMPTION_REASON: Record<'both' | 'load' | 'disassembly', TextReasonKey> = {
+  both: 'assumedBoth',
+  load: 'assumedLoad',
+  disassembly: 'assumedDisassembly',
 };
-const REASON_SLIDE = '一側滑配，可以拆開。';
-const REASON_TAPPED = '金屬側使用攻牙孔，不需熱壓螺母。';
-const reasonInsertUnsuitable = (material: MaterialId) => `「${materialLabel(material)}」不適合熱壓螺母，改用其他方式。`;
+
+const KIND_REASON: Record<Kind, TextReasonKey> = {
+  'screw-insert': 'kindScrewInsert',
+  magnet: 'kindMagnet',
+  pin: 'kindPin',
+  glue: 'kindGlue',
+};
 
 /** Screw variants in order: size and count (design 6.2, step 1). */
 const SCREW_VARIANTS: ReadonlyArray<{ size: 'M2' | 'M3'; count: number }> = [
@@ -308,6 +352,8 @@ const PIN_ORDER = ['d4', 'd3', 'd2'] as const;
 
 const CANDIDATE_ID = '__candidate__';
 const CANDIDATE_TIME = '2000-01-01T00:00:00.000Z';
+
+const fromFinding = (found: FindingDraft): Reason => ({ code: 'finding', finding: found.code, params: found.params });
 
 /**
  * One recommendation per method kind, best first (requirement 41). A kind is `ok` when one of its
@@ -322,7 +368,7 @@ export function recommendFor(
   const disassembly = needs.disassembly ?? ASSUMED_DISASSEMBLY;
   const assumption = needs.load === null && needs.disassembly === null ? ASSUMPTION_REASON.both
     : needs.load === null ? ASSUMPTION_REASON.load : needs.disassembly === null ? ASSUMPTION_REASON.disassembly : null;
-  const lead = assumption ? [assumption] : [];
+  const lead: Reason[] = assumption ? [{ code: assumption }] : [];
   const order = NEEDS_ORDER[disassembly][load];
 
   const a = sideInfo(ws, sides.a, 'a');
@@ -352,15 +398,15 @@ export function recommendFor(
     return epoxy > ca || (epoxy === ca && hasMetal) ? 'epoxy' : 'ca';
   };
 
-  const variants = (kind: Kind): { methods: JointMethod[]; blocked: string | null } => {
+  const variants = (kind: Kind): { methods: JointMethod[]; blocked: Reason | null } => {
     switch (kind) {
       case 'screw-insert': {
         const candidates = insertSides();
         if (candidates.length === 0) {
           const unsuitable = infos.find(info => info.kind === 'printed' && info.material !== null && !MATERIALS[info.material].inserts);
           const component = infos.find(info => info.kind === 'component');
-          const blocked = unsuitable ? reasonInsertUnsuitable(unsuitable.material!)
-            : component ? message('COMPONENT_FEATURE', { part: partName(component, crossObject), item: ITEM.insert }) : message('NO_FACE');
+          const blocked: Reason = unsuitable ? { code: 'insertUnsuitable', material: unsuitable.material! }
+            : component ? fromFinding(draft('COMPONENT_FEATURE', { part: partName(component, crossObject), item: 'insert' })) : fromFinding(draft('NO_FACE'));
           return { methods: [{ kind, size: 'M3', count: 2, insertSide: 'a' }], blocked };
         }
         return {
@@ -382,37 +428,41 @@ export function recommendFor(
   const related = ws.joints.filter(joint => joint.id !== excludeJointId
     && (partKeys.has(`${joint.a.objectId}:${joint.a.partId}`) || partKeys.has(`${joint.b.objectId}:${joint.b.partId}`)));
 
-  /** The first error of a candidate method, as a message; `null` when the method fits. */
-  const firstError = (method: JointMethod): string | null => {
+  /** The first error of a candidate method, as a finding; `null` when the method fits. */
+  const firstError = (method: JointMethod): FindingDraft | null => {
     const candidate: Joint = { id: CANDIDATE_ID, a: sides.a, b: sides.b, method, needs, confirmed: false, createdAt: CANDIDATE_TIME };
     const set = jointFeatures({ ...ws, joints: [...related, candidate] }, profile).joints.get(CANDIDATE_ID);
     const problem = set?.problems.find(item => item.code !== 'APART');
-    return problem ? problemMessage(noSides, candidate, problem) : null;
+    return problem ? problemFinding(noSides, candidate, problem) : null;
   };
+
+  const recommendation = (method: JointMethod, ok: boolean, codes: Reason[]): Recommendation => ({
+    method, ok, reasons: codes.map(code => reasonText(code, 'zh-TW')), reasonCodes: codes,
+  });
 
   const evaluate = (kind: Kind): Recommendation => {
     const { methods, blocked } = variants(kind);
     const first = methods[0]!;
-    if (!a || !b) return { method: first, ok: false, reasons: [...lead, message('NO_FACE')] };
-    if (blocked) return { method: first, ok: false, reasons: [...lead, blocked] };
-    let firstProblem: string | null = null;
+    if (!a || !b) return recommendation(first, false, [...lead, fromFinding(draft('NO_FACE'))]);
+    if (blocked) return recommendation(first, false, [...lead, blocked]);
+    let firstProblem: Reason | null = null;
     for (const method of methods) {
       const problem = firstError(method);
-      if (problem === null) return { method, ok: true, reasons: [...lead, ...reasonsFor(method)] };
-      firstProblem ??= problem;
+      if (problem === null) return recommendation(method, true, [...lead, ...reasonsFor(method)]);
+      firstProblem ??= fromFinding(problem);
     }
-    return { method: first, ok: false, reasons: [...lead, firstProblem!] };
+    return recommendation(first, false, [...lead, firstProblem!]);
   };
 
-  const reasonsFor = (method: JointMethod): string[] => {
-    const reasons = [KIND_REASON[method.kind]];
+  const reasonsFor = (method: JointMethod): Reason[] => {
+    const reasons: Reason[] = [{ code: KIND_REASON[method.kind] }];
     if (method.kind === 'screw-insert') {
       const insertInfo = method.insertSide === 'a' ? a : b;
-      if (insertInfo?.kind === 'metal') reasons.push(REASON_TAPPED);
+      if (insertInfo?.kind === 'metal') reasons.push({ code: 'tapped' });
     } else if (method.kind === 'pin' && method.fit === 'press-slide') {
-      reasons.push(REASON_SLIDE);
+      reasons.push({ code: 'slide' });
     } else if (method.kind === 'glue' && metalPlastic) {
-      reasons.push(message('METAL_GLUE'));
+      reasons.push(fromFinding(draft('METAL_GLUE')));
     }
     return reasons;
   };

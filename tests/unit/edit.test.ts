@@ -23,7 +23,7 @@ describe('edit plans', () => {
     expect(model.name).toBe('雙鏡頭裝置與杯子');
     expect(model.summary).toBe(demoModel.summary);
     expect(model.parts.map(part => part.id)).not.toContain('board');
-    expect(describeChanges(demoModel, model, changes)).toBe('新增 綠色杯子；刪除 內部電路概念件；更新模型說明');
+    expect(describeChanges(demoModel, model, changes, 'zh-TW')).toBe('新增 綠色杯子；刪除 內部電路概念件；更新模型說明');
   });
 
   it('rejects removing a parent while its children remain, leaving the input untouched', () => {

@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { MATERIAL_TEXT } from './i18n/materials';
+import type { Lang } from './i18n/lang';
 import type { GlueId } from './standard-parts';
 
 /**
@@ -12,8 +14,11 @@ export type MaterialId = z.infer<typeof MaterialIdSchema>;
 
 export type Rating = 'good' | 'fair' | 'poor';
 
+/** The material's name in one language: `materialLabel(id, 'en')` for English (english-ui R13). */
+export const materialLabel = (id: MaterialId, lang: Lang): string => MATERIAL_TEXT[lang][id];
+
 export interface Material {
-  /** Traditional Chinese label; abbreviations such as PLA are names. */
+  /** Traditional Chinese label (the zh-TW value of `materialLabel`); abbreviations such as PLA are names. */
   label: string;
   process: 'fdm' | 'resin' | 'metal';
   flexible: boolean;
@@ -32,8 +37,8 @@ export const MATERIALS: Record<MaterialId, Material> = {
   petg: { label: 'PETG', process: 'fdm', flexible: false, inserts: true, solvent: null, glue: { ca: 'fair', epoxy: 'good', solvent: 'poor' }, snapFit: 'fair' },
   abs: { label: 'ABS', process: 'fdm', flexible: false, inserts: true, solvent: 'abs', glue: { ca: 'good', epoxy: 'good', solvent: 'good' }, snapFit: 'fair' },
   tpu: { label: 'TPU', process: 'fdm', flexible: true, inserts: false, solvent: null, glue: { ca: 'fair', epoxy: 'poor', solvent: 'poor' }, snapFit: 'good' },
-  nylon: { label: '尼龍', process: 'fdm', flexible: false, inserts: true, solvent: null, glue: { ca: 'poor', epoxy: 'fair', solvent: 'poor' }, snapFit: 'good' },
-  resin: { label: '樹脂', process: 'resin', flexible: false, inserts: false, solvent: null, glue: { ca: 'good', epoxy: 'good', solvent: 'poor' }, snapFit: 'poor' },
-  aluminium: { label: '鋁', process: 'metal', flexible: false, inserts: false, solvent: null, glue: { ca: 'fair', epoxy: 'good', solvent: 'poor' }, snapFit: 'poor' },
-  steel: { label: '鋼', process: 'metal', flexible: false, inserts: false, solvent: null, glue: { ca: 'fair', epoxy: 'good', solvent: 'poor' }, snapFit: 'poor' },
+  nylon: { label: MATERIAL_TEXT['zh-TW'].nylon, process: 'fdm', flexible: false, inserts: true, solvent: null, glue: { ca: 'poor', epoxy: 'fair', solvent: 'poor' }, snapFit: 'good' },
+  resin: { label: MATERIAL_TEXT['zh-TW'].resin, process: 'resin', flexible: false, inserts: false, solvent: null, glue: { ca: 'good', epoxy: 'good', solvent: 'poor' }, snapFit: 'poor' },
+  aluminium: { label: MATERIAL_TEXT['zh-TW'].aluminium, process: 'metal', flexible: false, inserts: false, solvent: null, glue: { ca: 'fair', epoxy: 'good', solvent: 'poor' }, snapFit: 'poor' },
+  steel: { label: MATERIAL_TEXT['zh-TW'].steel, process: 'metal', flexible: false, inserts: false, solvent: null, glue: { ca: 'fair', epoxy: 'good', solvent: 'poor' }, snapFit: 'poor' },
 };

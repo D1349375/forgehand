@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { AGENT_TEXT } from './i18n/agent';
+import type { Lang } from './i18n/lang';
 import { FaceIdSchema, JointMethodSchema, JointNeedsSchema, JointSchema, MAX_JOINTS } from './joint';
 import { ExportScopeSchema } from './export-plan';
 import { MaterialIdSchema } from './materials';
@@ -264,7 +266,7 @@ export const AgentRequestSchema = z.strictObject({
   requestId: z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/),
   // A missing key or an explicit `undefined` is a structural error (INVALID_REQUEST).
   // Any other value is checked by `validateWorkspace` in `validateAgentRequest`.
-  workspace: z.unknown().refine(value => value !== undefined, { message: 'workspace 為必填。' }),
+  workspace: z.unknown().refine(value => value !== undefined, { message: 'workspace is required.' }),
   tryOn: z.boolean(),
   cameraOn: z.boolean(),
   history: z.array(AgentTurnSchema).max(10),
@@ -312,7 +314,7 @@ export function validateAgentRequest(input: unknown): AgentRequest {
   let workspace: Workspace;
   try { workspace = validateWorkspace(raw.workspace); }
   catch (error) {
-    if (error instanceof WorkspaceError) throw new AgentRequestError('INVALID_WORKSPACE', '目前工作區資料無效，無法處理這次請求。');
+    if (error instanceof WorkspaceError) throw new AgentRequestError('INVALID_WORKSPACE', AGENT_TEXT['zh-TW'].invalidWorkspaceRequest);
     throw error;
   }
   return { ...raw, workspace, printer: raw.printer ?? { ...DEFAULT_PRINTER_PROFILE }, detail: raw.detail ?? 'concept' };
@@ -337,13 +339,14 @@ export type AgentStep = AgentToolCalls | AgentFinal;
 export function validateAgentStep(input: unknown): AgentStep {
   const raw = AgentStepSchema.parse(input);
   if (raw.type === 'tool_calls') {
-    if (raw.calls === null || raw.calls.length === 0) throw new Error('tool_calls 必須包含至少一個工具呼叫。');
-    if (raw.reply !== null) throw new Error('tool_calls 不可附帶最終回覆。');
+    // Internal text in English (R57): the loop retries on a validation failure, and the user never reads it.
+    if (raw.calls === null || raw.calls.length === 0) throw new Error('tool_calls must include at least one tool call.');
+    if (raw.reply !== null) throw new Error('tool_calls cannot include a final reply.');
     // Tool names and argument shapes are checked per tool by runTool (server/agent-tools.ts).
     return { type: 'tool_calls', note: raw.note, calls: raw.calls, reply: null };
   }
-  if (raw.reply === null) throw new Error('final 必須提供最終回覆。');
-  if (raw.calls !== null) throw new Error('final 不可附帶工具呼叫。');
+  if (raw.reply === null) throw new Error('final must include a final reply.');
+  if (raw.calls !== null) throw new Error('final cannot include tool calls.');
   // A stray note on a final step is harmless; drop it rather than cost a retry round.
   return { type: 'final', note: null, reply: raw.reply, calls: null };
 }
@@ -363,7 +366,11 @@ export const AGENT_EVENTS = ['status', 'tool', 'result', 'state', 'final', 'erro
 // Payloads of the simple events, so the client parses them with the same authority.
 // `result` uses ToolResultSchema and `state` uses StateChangeSchema.
 export const StatusEventSchema = z.strictObject({ note: z.string().nullable() });
-export const UNKNOWN_TOOL_LABEL = '其他步驟';
+/** The label of a tool call the server does not know, in one language (english-ui R13). */
+export const unknownToolLabel = (lang: Lang): string => AGENT_TEXT[lang].unknownTool;
+
+/** The Traditional Chinese label; `unknownToolLabel` gives any language. */
+export const UNKNOWN_TOOL_LABEL = AGENT_TEXT['zh-TW'].unknownTool;
 export const ToolEventSchema = z.strictObject({ tool: z.string().min(1).max(64), label: z.string().min(1).max(40), argsJson: z.string() });
 export const FinalEventSchema = z.strictObject({ reply: z.string().min(1) });
 export const ErrorEventSchema = z.strictObject({ message: z.string().min(1) });

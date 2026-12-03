@@ -124,7 +124,7 @@ describe('checkJoints: every finding code from a built case', () => {
     const sphere = { ...fixturePart('body', 'sphere', vec(0.04, 0.04, 0.04)), name: '扣環' };
     const broken: Workspace = { ...ws, objects: ws.objects.map(object => (object.id === 'obj-b' ? { ...object, model: fixtureModel('錶帶', [sphere]) } : object)) };
     expect(findingsOf(broken)).toEqual([
-      { jointId: 'joint-1', severity: 'error', code: 'NO_FACE', message: '接合面已不存在，請刪除這個接合。' },
+      { jointId: 'joint-1', severity: 'error', code: 'NO_FACE', params: expect.any(Object), message: '接合面已不存在，請刪除這個接合。' },
     ]);
   });
 
@@ -559,7 +559,7 @@ function chain(methods: JointMethod[], objects: ChainObject[] = [], overrides: A
 describe('jointBom', () => {
   it('aggregates across joints: two joints of M3 x 8 are one item of 4', () => {
     const ws = chain([screw('M3', 2), screw('M3', 2)]);
-    expect(jointBom(ws, profile)).toEqual([
+    expect(jointBom(ws, profile, 'zh-TW')).toEqual([
       { kind: 'screw', standardId: 'M3x8', label: 'M3×8 內六角螺絲（ISO 4762）', quantity: 4, jointIds: ['joint-1', 'joint-2'] },
       { kind: 'insert', standardId: 'M3x5.7', label: 'M3×5.7 熱壓螺母（CNC Kitchen）', quantity: 4, jointIds: ['joint-1', 'joint-2'] },
     ]);
@@ -567,22 +567,22 @@ describe('jointBom', () => {
 
   it('counts a magnet on each side of every position', () => {
     const ws = chain([magnet('d6x3', 2)]);
-    expect(jointBom(ws, profile)).toEqual([
+    expect(jointBom(ws, profile, 'zh-TW')).toEqual([
       { kind: 'magnet', standardId: 'd6x3', label: '6×3 mm 圓形釹磁鐵', quantity: 4, jointIds: ['joint-1'] },
     ]);
-    expect(jointBom(chain([magnet('d10x3', 1)]), profile)[0]).toMatchObject({ standardId: 'd10x3', label: '10×3 mm 圓形釹磁鐵', quantity: 2 });
+    expect(jointBom(chain([magnet('d10x3', 1)]), profile, 'zh-TW')[0]).toMatchObject({ standardId: 'd10x3', label: '10×3 mm 圓形釹磁鐵', quantity: 2 });
   });
 
   it('lists pins by diameter and length, one per position', () => {
     const ws = chain([pin('d3', 2)], [{ mm: 7 }, { mm: 7 }]);
-    expect(jointBom(ws, profile)).toEqual([
+    expect(jointBom(ws, profile, 'zh-TW')).toEqual([
       { kind: 'pin', standardId: 'd3x10', label: 'Ø3×10 mm 定位銷（ISO 8734）', quantity: 2, jointIds: ['joint-1'] },
     ]);
   });
 
   it('lists one item per glue type with quantity 1', () => {
     const ws = chain([glue('ca'), glue('epoxy'), glue('ca'), glue('solvent')]);
-    expect(jointBom(ws, profile)).toEqual([
+    expect(jointBom(ws, profile, 'zh-TW')).toEqual([
       { kind: 'glue', standardId: 'ca', label: '瞬間膠（CA）', quantity: 1, jointIds: ['joint-1', 'joint-3'] },
       { kind: 'glue', standardId: 'epoxy', label: 'AB 膠（環氧樹脂）', quantity: 1, jointIds: ['joint-2'] },
       { kind: 'glue', standardId: 'solvent', label: '溶劑（ABS 用，例如丙酮）', quantity: 1, jointIds: ['joint-4'] },
@@ -591,37 +591,37 @@ describe('jointBom', () => {
 
   it('orders screws, inserts, magnets, pins, glue, then by size', () => {
     const ws = chain([glue('epoxy'), pin('d3', 1), magnet('d10x3', 1), screw('M3', 1), screw('M2', 1)]);
-    expect(jointBom(ws, profile).map(item => `${item.kind}:${item.standardId}`)).toEqual([
+    expect(jointBom(ws, profile, 'zh-TW').map(item => `${item.kind}:${item.standardId}`)).toEqual([
       'screw:M2x5', 'screw:M3x8', 'insert:M2x3', 'insert:M3x5.7', 'magnet:d10x3', 'pin:d3x20', 'glue:epoxy',
     ]);
     const sizes = chain([magnet('d10x3', 1), magnet('d6x3', 1), magnet('d10x3', 1)]);
-    expect(jointBom(sizes, profile).map(item => [item.standardId, item.quantity])).toEqual([['d6x3', 2], ['d10x3', 4]]);
+    expect(jointBom(sizes, profile, 'zh-TW').map(item => [item.standardId, item.quantity])).toEqual([['d6x3', 2], ['d10x3', 4]]);
   });
 
   it('leaves out inserts for a metal side and screws that have no length', () => {
     // Metal insert side: a tapped hole, no insert in the BOM.
     const metal = chain([screw('M3', 1, 'a')], [{ mm: 6, material: 'aluminium' }, { material: 'pla' }]);
-    expect(jointBom(metal, profile).map(item => item.kind)).toEqual(['screw']);
+    expect(jointBom(metal, profile, 'zh-TW').map(item => item.kind)).toEqual(['screw']);
     // A 40 mm component on the screw side: no standard screw is long enough, so no screw item (and the finding says why).
     const noLength = chain([screw('M3', 1, 'a')], [{}, { role: 'interior' }]);
     expect(codesOf(noLength)).toContain('NO_LENGTH');
-    expect(jointBom(noLength, profile).map(item => item.kind)).toEqual(['insert']);
+    expect(jointBom(noLength, profile, 'zh-TW').map(item => item.kind)).toEqual(['insert']);
   });
 
   it('has no item for a joint that does not fit, and no items without joints', () => {
-    expect(jointBom(emptyWorkspace(), profile)).toEqual([]);
-    expect(jointBom(pair(screw('M3', 2), { yMm: 6, zMm: 6 }), profile)).toEqual([]);
-    expect(jointBom(pair(magnet('d6x3', 1), { yMm: 3, zMm: 3 }), profile)).toEqual([]);
+    expect(jointBom(emptyWorkspace(), profile, 'zh-TW')).toEqual([]);
+    expect(jointBom(pair(screw('M3', 2), { yMm: 6, zMm: 6 }), profile, 'zh-TW')).toEqual([]);
+    expect(jointBom(pair(magnet('d6x3', 1), { yMm: 3, zMm: 3 }), profile, 'zh-TW')).toEqual([]);
   });
 
   it('accepts precomputed features and gives the same result', () => {
     const ws = chain([screw('M3', 2), magnet('d6x3', 1)]);
-    expect(jointBom(ws, profile, jointFeatures(ws, profile))).toEqual(jointBom(ws, profile));
+    expect(jointBom(ws, profile, 'zh-TW', jointFeatures(ws, profile))).toEqual(jointBom(ws, profile, 'zh-TW'));
   });
 });
 
 describe('assemblyNotes', () => {
-  const textOf = (ws: Workspace) => assemblyNotes(ws, profile).map(note => note.text);
+  const textOf = (ws: Workspace) => assemblyNotes(ws, profile, 'zh-TW').map(note => note.text);
 
   it('screws with inserts in a printed part', () => {
     expect(textOf(chain([screw('M3', 2, 'a')]))).toEqual([
@@ -677,13 +677,13 @@ describe('assemblyNotes', () => {
       { id: 'beta', createdAt: '2026-11-20T09:00:00.000Z' },
       { id: 'alpha', createdAt: '2026-11-20T09:00:00.000Z' },
     ]);
-    expect(assemblyNotes(ws, profile).map(note => note.jointId)).toEqual(['zeta', 'alpha', 'beta']);
-    expect(assemblyNotes(emptyWorkspace(), profile)).toEqual([]);
+    expect(assemblyNotes(ws, profile, 'zh-TW').map(note => note.jointId)).toEqual(['zeta', 'alpha', 'beta']);
+    expect(assemblyNotes(emptyWorkspace(), profile, 'zh-TW')).toEqual([]);
   });
 
   it('accepts precomputed features and gives the same notes', () => {
     const ws = chain([screw('M3', 2), pin('d3', 1)], [{}, {}, {}]);
-    expect(assemblyNotes(ws, profile, jointFeatures(ws, profile))).toEqual(assemblyNotes(ws, profile));
+    expect(assemblyNotes(ws, profile, 'zh-TW', jointFeatures(ws, profile))).toEqual(assemblyNotes(ws, profile, 'zh-TW'));
   });
 });
 

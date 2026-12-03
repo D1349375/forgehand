@@ -46,7 +46,7 @@ describe('prepare_export', () => {
     expect(result.ok).toBe(true);
     expect(ToolResultSchema.safeParse(result).success).toBe(true);
     const summary = ExportSummarySchema.parse(result.detail);
-    expect(summary).toEqual(exportSummary(ws, { scope: 'workspace', objectId: null }, DEFAULT_PRINTER_PROFILE));
+    expect(summary).toEqual(exportSummary(ws, { scope: 'workspace', objectId: null }, DEFAULT_PRINTER_PROFILE, 'zh-TW'));
     expect(summary.objects.map(object => object.objectId)).toEqual(['a', 'b']);
     expect(summary.unconfirmed).toHaveLength(1);
 
@@ -66,7 +66,7 @@ describe('prepare_export', () => {
 
   it('counts bought parts and mentions problems in the summary text', async () => {
     const ws = twoBoxes({ joint: true });
-    const summary = exportSummary(ws, { scope: 'workspace', objectId: null }, DEFAULT_PRINTER_PROFILE);
+    const summary = exportSummary(ws, { scope: 'workspace', objectId: null }, DEFAULT_PRINTER_PROFILE, 'zh-TW');
     const result = await run(stateOver(ws), { scope: 'workspace', objectId: null });
     const bought = summary.objects.reduce((sum, object) => sum + object.bought, 0);
     expect(result.summary).toContain(`外購件 ${bought} 個`);
@@ -88,9 +88,9 @@ describe('prepare_export', () => {
     const result = await run({ ...stateOver(ws), printer: watched }, scope);
     expect(result.ok).toBe(true);
     expect(reads).toContain('holeCompensation');
-    expect(result.detail).toEqual(exportSummary(ws, scope, COARSE));
+    expect(result.detail).toEqual(exportSummary(ws, scope, COARSE, 'zh-TW'));
     // Without a profile in the state the defaults apply.
-    expect((await run(stateOver(ws), scope)).detail).toEqual(exportSummary(ws, scope, DEFAULT_PRINTER_PROFILE));
+    expect((await run(stateOver(ws), scope)).detail).toEqual(exportSummary(ws, scope, DEFAULT_PRINTER_PROFILE, 'zh-TW'));
   });
 
   it('exports the assembly of objectId, or of the active object when objectId is null', async () => {
@@ -195,7 +195,7 @@ describe('prepare_export in the agent loop', () => {
     expect(events[1]!.data).toMatchObject({ tool: 'prepare_export', label: '準備匯出' });
     const result = events[2]!.data as ToolResult;
     expect(result.ok).toBe(true);
-    expect(result.detail).toEqual(exportSummary(ws, { scope: 'workspace', objectId: null }, COARSE));
+    expect(result.detail).toEqual(exportSummary(ws, { scope: 'workspace', objectId: null }, COARSE, 'zh-TW'));
     const state = events[3]!.data as StateChange;
     expect(state.exportDialog).toEqual({ scope: 'workspace', objectId: null });
     const effects = applyStateEvent(state, ws)!;

@@ -135,8 +135,8 @@ describe('a joint that a pull-out re-pointed', () => {
     expect(stepNumbers(after, PROFILE).get('joint-1')).toBe(1);
 
     const scope = { scope: 'workspace', objectId: null } as const;
-    const summaryBefore = exportSummary(before, scope, PROFILE);
-    const summaryAfter = exportSummary(after, scope, PROFILE);
+    const summaryBefore = exportSummary(before, scope, PROFILE, 'zh-TW');
+    const summaryAfter = exportSummary(after, scope, PROFILE, 'zh-TW');
     expect(summaryBefore.standardParts.length).toBeGreaterThan(0);
     expect(summaryAfter.standardParts).toEqual(summaryBefore.standardParts);
     expect(summaryAfter.unconfirmed).toEqual(summaryBefore.unconfirmed);

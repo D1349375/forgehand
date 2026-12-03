@@ -5,6 +5,7 @@ import { objectBox, worldMatrices } from './bounds';
 import { ObjectIdSchema } from './ids';
 import type { JointSide } from './joint';
 import { validateModel, type ModelSpec, type Part } from './model';
+import { WORKSPACE_TEXT } from './i18n/workspace';
 import {
   MAX_OBJECTS, WorkspaceError, assertWorkspace, findObject,
   type ObjectChange, type ObjectTransform, type SceneObject, type Workspace, type WorkspaceSelection,
@@ -128,7 +129,7 @@ export function pulledObject(ws: Workspace, input: PullOutInput): { original: Sc
       schemaVersion: object.model.schemaVersion,
       units: object.model.units,
       name: root.name,
-      summary: `從「${object.model.name}」拉出的零件。`.slice(0, 2000),
+      summary: WORKSPACE_TEXT['zh-TW'].pulledSummary({ name: object.model.name }).slice(0, 2000),
       assumptions: [],
       parts: object.model.parts.filter(part => inside.has(part.id)).map(part => (part === root ? rerooted : part)),
     });

@@ -89,11 +89,11 @@ describe('classifyPart', () => {
 describe('jointLabel and stepNumbers', () => {
   it('qualifies part names with the object name across objects only', () => {
     const cross = twoBoxes({ joint: true });
-    expect(jointLabel(cross, cross.joints[0]!)).toBe('「Block A・body」↔「Block B・body」');
+    expect(jointLabel(cross, cross.joints[0]!, 'zh-TW')).toBe('「Block A・body」↔「Block B・body」');
     const model = fixtureModel('One', [fixturePart('left', 'box', BOX), { ...fixturePart('right', 'box', BOX), position: { x: BOX.x, y: 0, z: 0 } }]);
     const joint = fixtureJoint(side('one', 'left', '+x'), side('one', 'right', '-x'));
     const inside = addJoint(addObject(emptyWorkspace(), fixtureObject('one', model, ORIGIN)), joint);
-    expect(jointLabel(inside, inside.joints[0]!)).toBe('「left」↔「right」');
+    expect(jointLabel(inside, inside.joints[0]!, 'zh-TW')).toBe('「left」↔「right」');
   });
 
   it('numbers joints by creation time, then id, from 1', () => {
@@ -146,7 +146,7 @@ describe('boughtRows', () => {
 describe('machinedRows', () => {
   it('labels a tapped hole with its thread and counts it', () => {
     const ws = metalPair();
-    expect(machinedRows(ws, jointFeatures(ws, PROFILE))).toEqual([
+    expect(machinedRows(ws, jointFeatures(ws, PROFILE), 'zh-TW')).toEqual([
       { name: 'body', objectName: 'Block A', material: 'aluminium', sizeMm: { x: 40, y: 20, z: 30 }, features: ['M3 攻牙孔 ×2'] },
     ]);
   });
@@ -155,7 +155,7 @@ describe('machinedRows', () => {
     const metal = (method: JointMethod, face: [FaceId, FaceId] = ['+x', '-x']): string[] => {
       const base = setMaterial(twoBoxes(), 'a', 'steel');
       const ws = addJoint(base, { ...fixtureJoint(side('a', 'body', face[0]), side('b', 'body', face[1])), method });
-      return machinedRows(ws, jointFeatures(ws, PROFILE))[0]!.features;
+      return machinedRows(ws, jointFeatures(ws, PROFILE), 'zh-TW')[0]!.features;
     };
     expect(metal({ kind: 'screw-insert', size: 'M3', count: 1, insertSide: 'b' })).toEqual([expect.stringMatching(/^Ø\d+(\.\d+)? mm 通孔 ×1$/)]);
     expect(metal({ kind: 'magnet', magnet: 'd6x3', count: 1 })).toEqual(['Ø6×3 mm 磁鐵槽 ×1']);
@@ -164,16 +164,16 @@ describe('machinedRows', () => {
   });
 
   it('has no row for printed or bought parts', () => {
-    expect(machinedRows(twoBoxes({ joint: true }), jointFeatures(twoBoxes({ joint: true }), PROFILE))).toEqual([]);
+    expect(machinedRows(twoBoxes({ joint: true }), jointFeatures(twoBoxes({ joint: true }), PROFILE), 'zh-TW')).toEqual([]);
     const ws = setMaterial(interiorPartWorkspace(), 'casing', 'aluminium');
-    expect(machinedRows(ws, jointFeatures(ws, PROFILE)).map(row => row.name)).toEqual(['shell']);
+    expect(machinedRows(ws, jointFeatures(ws, PROFILE), 'zh-TW').map(row => row.name)).toEqual(['shell']);
   });
 });
 
 describe('exportSummary', () => {
   it('summarises the demo pair with one screw joint', () => {
     const ws = demoPairWithScrew();
-    const summary = exportSummary(ws, WHOLE, PROFILE);
+    const summary = exportSummary(ws, WHOLE, PROFILE, 'zh-TW');
     expect(ExportSummarySchema.parse(summary)).toEqual(summary);
     expect(summary.scope).toEqual(WHOLE);
     expect(summary.objects).toEqual([
@@ -191,7 +191,7 @@ describe('exportSummary', () => {
 
   it('lists unconfirmed joints and the joint problems with the joint label', () => {
     const ws = demoPairWithScrew({ touching: false, confirmed: false });
-    const summary = exportSummary(ws, WHOLE, PROFILE);
+    const summary = exportSummary(ws, WHOLE, PROFILE, 'zh-TW');
     expect(summary.unconfirmed).toEqual([
       { jointId: 'joint-1', label: '「雙鏡頭概念裝置・外殼」↔「雙鏡頭概念裝置・外殼」', method: '熱壓螺母＋螺絲' },
     ]);
@@ -203,8 +203,8 @@ describe('exportSummary', () => {
   it('follows the scope and leaves the workspace unchanged', () => {
     const ws = addObject(demoPairWithScrew(), fixtureObject('c', boxModel('Block C'), ORIGIN));
     const before = JSON.stringify(ws);
-    const whole = exportSummary(ws, WHOLE, PROFILE);
-    const assembly = exportSummary(ws, { scope: 'assembly', objectId: 'demo-b' }, PROFILE);
+    const whole = exportSummary(ws, WHOLE, PROFILE, 'zh-TW');
+    const assembly = exportSummary(ws, { scope: 'assembly', objectId: 'demo-b' }, PROFILE, 'zh-TW');
     expect(whole.objects.map(object => object.objectId)).toEqual(['demo-a', 'demo-b', 'c']);
     expect(assembly.objects.map(object => object.objectId)).toEqual(['demo-a', 'demo-b']);
     expect(assembly.scope).toEqual({ scope: 'assembly', objectId: 'demo-b' });
@@ -212,7 +212,7 @@ describe('exportSummary', () => {
   });
 
   it('counts metal parts as machined and reads the material', () => {
-    const summary = exportSummary(metalPair(), WHOLE, PROFILE);
+    const summary = exportSummary(metalPair(), WHOLE, PROFILE, 'zh-TW');
     expect(summary.objects).toEqual([
       { objectId: 'a', name: 'Block A', material: 'aluminium', printed: 0, bought: 0, machined: 1 },
       { objectId: 'b', name: 'Block B', material: null, printed: 1, bought: 0, machined: 0 },
@@ -229,13 +229,13 @@ describe('exportSummary', () => {
         ws = addJoint(ws, fixtureJoint(side('a', 'body', fa), side('b', 'body', fb), { id: `j${count++}` }));
       }
     }
-    const summary = exportSummary(ws, WHOLE, PROFILE);
+    const summary = exportSummary(ws, WHOLE, PROFILE, 'zh-TW');
     expect(summary.problems).toHaveLength(MAX_SUMMARY_PROBLEMS);
     expect(ExportSummarySchema.safeParse(summary).success).toBe(true);
   });
 
   it('throws for an empty workspace and an unknown object', () => {
-    expect(() => exportSummary(emptyWorkspace(), WHOLE, PROFILE)).toThrow(ExportPlanError);
-    expect(() => exportSummary(twoBoxes(), { scope: 'assembly', objectId: 'nope' }, PROFILE)).toThrow(WorkspaceError);
+    expect(() => exportSummary(emptyWorkspace(), WHOLE, PROFILE, 'zh-TW')).toThrow(ExportPlanError);
+    expect(() => exportSummary(twoBoxes(), { scope: 'assembly', objectId: 'nope' }, PROFILE, 'zh-TW')).toThrow(WorkspaceError);
   });
 });

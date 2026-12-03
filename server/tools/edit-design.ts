@@ -59,7 +59,7 @@ export const editDesign = defineTool({
       };
       const rejected = checkedChange(state, 'edit_design', change);
       if (rejected) return rejected;
-      return ok('edit_design', `已修改：${describeChanges(target.model, model, changes)}`, detail, change);
+      return ok('edit_design', `已修改：${describeChanges(target.model, model, changes, 'zh-TW')}`, detail, change);
     } catch (error) {
       if (error instanceof EditError) return fail('edit_design', 'INVALID_EDIT', error.message);
       throw error;

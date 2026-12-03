@@ -64,7 +64,7 @@ export function buildBom(
   scoped: Workspace, profile: PrinterProfile, pieces: readonly PieceInfo[], features: FeatureSet,
   skipped: ReadonlySet<string>, steps: ReadonlyMap<string, number>,
 ): Bom {
-  const standard = jointBom(scoped, profile, features).map<StandardRow>(item => ({
+  const standard = jointBom(scoped, profile, 'zh-TW', features).map<StandardRow>(item => ({
     ...item,
     steps: item.jointIds.flatMap(id => steps.get(id) ?? []).sort((x, y) => x - y),
     problem: item.jointIds.some(id => skipped.has(id)),
@@ -72,7 +72,7 @@ export function buildBom(
   return {
     pieces: [...pieces],
     bought: boughtRows(scoped),
-    machined: machinedRows(scoped, features),
+    machined: machinedRows(scoped, features, 'zh-TW'),
     standard,
     totalVolumeMm3: pieces.reduce((sum, piece) => sum + piece.volumeMm3 * piece.count, 0),
   };

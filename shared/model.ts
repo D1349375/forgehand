@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { MODEL_TEXT } from './i18n/model';
+import type { Lang } from './i18n/lang';
 
 const text = z.string().trim().min(1).max(500);
 const vector = (scalar: z.ZodNumber) => z.strictObject({ x: scalar, y: scalar, z: scalar });
@@ -56,11 +58,39 @@ export const GenerationResultSchema = z.strictObject({
   requestId: z.string().min(1).max(100),
 });
 
+export type ModelErrorCode =
+  | 'DUPLICATE_PART_ID' | 'CYCLIC_HIERARCHY' | 'UNKNOWN_PARENT' | 'HIERARCHY_TOO_DEEP' | 'UNSUPPORTED_WITH_MODEL' | 'MODEL_REQUIRED';
+
+/** The ids a model error names. Only some codes use `id`. */
+export interface ModelErrorParams { id?: string }
+
+/** The text of a model error in one language (english-ui R13, R55). */
+export function modelErrorText(error: { code: ModelErrorCode; params: ModelErrorParams }, lang: Lang): string {
+  const words = MODEL_TEXT[lang].model;
+  const id = error.params.id ?? '';
+  switch (error.code) {
+    case 'DUPLICATE_PART_ID': return words.duplicatePartId({ id });
+    case 'CYCLIC_HIERARCHY': return words.cyclicHierarchy;
+    case 'UNKNOWN_PARENT': return words.unknownParent({ id });
+    case 'HIERARCHY_TOO_DEEP': return words.hierarchyTooDeep;
+    case 'UNSUPPORTED_WITH_MODEL': return words.unsupportedWithModel;
+    case 'MODEL_REQUIRED': return words.modelRequired;
+  }
+}
+
+/** A model that breaks the model rules. `message` is the Traditional Chinese text; `code` is the machine value. */
+export class ModelError extends Error {
+  constructor(readonly code: ModelErrorCode, readonly params: ModelErrorParams = {}) {
+    super(modelErrorText({ code, params }, 'zh-TW'));
+    this.name = 'ModelError';
+  }
+}
+
 export function validateModel(input: unknown): ModelSpec {
   const model = ModelSpecSchema.parse(input);
   const byId = new Map<string, Part>();
   for (const part of model.parts) {
-    if (byId.has(part.id)) throw new Error(`重複零件 ID：${part.id}`);
+    if (byId.has(part.id)) throw new ModelError('DUPLICATE_PART_ID', { id: part.id });
     byId.set(part.id, part);
   }
   for (const part of model.parts) {
@@ -68,11 +98,11 @@ export function validateModel(input: unknown): ModelSpec {
     let parentId = part.parentId;
     let depth = 0;
     while (parentId !== null) {
-      if (visited.has(parentId)) throw new Error('零件階層不可循環');
+      if (visited.has(parentId)) throw new ModelError('CYCLIC_HIERARCHY');
       const parent = byId.get(parentId);
-      if (!parent) throw new Error(`找不到父零件：${parentId}`);
+      if (!parent) throw new ModelError('UNKNOWN_PARENT', { id: parentId });
       visited.add(parentId);
-      if (++depth > 12) throw new Error('零件階層不可超過 12 層');
+      if (++depth > 12) throw new ModelError('HIERARCHY_TOO_DEEP');
       parentId = parent.parentId;
     }
   }
@@ -82,9 +112,9 @@ export function validateModel(input: unknown): ModelSpec {
 export function validateDesign(input: unknown): GeneratedDesign {
   const design = GeneratedDesignSchema.parse(input);
   if (design.status === 'unsupported') {
-    if (design.model !== null) throw new Error('不支援的描述不可附帶可用模型');
+    if (design.model !== null) throw new ModelError('UNSUPPORTED_WITH_MODEL');
   } else {
-    if (design.model === null) throw new Error('可建立的描述必須提供模型');
+    if (design.model === null) throw new ModelError('MODEL_REQUIRED');
     design.model = validateModel(design.model);
   }
   return design;

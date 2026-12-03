@@ -6,7 +6,8 @@
  * that strayLines reports: a CJK character on a line that is not comment-only. The counts are those of the
  * committed files plus Task 2's own edits (server/agent.ts lost three lines to server/i18n/instructions.ts).
  * Files that other sessions had changed but not committed contributed their committed lines, and none of them
- * had a different count. A file that is not listed has a baseline of 0. Total: 747 lines in 67 files.
+ * had a different count. A file that is not listed has a baseline of 0.
+ * Task 3 (part a, shared/): every shared/ entry was removed because its count reached 0. Total now: 514 lines in 51 files.
  *
  * What the scan does with it: a file whose count is above its baseline fails, and so does a file that is not
  * listed and has any stray line, so new Chinese text cannot get in. A count below the baseline passes and prints
@@ -43,21 +44,6 @@ export const SCAN_BASELINE: Readonly<Record<string, number>> = Object.freeze({
   'server/tools/set-material.ts': 4,
   'server/tools/set-transform.ts': 3,
   'server/tools/update-joint.ts': 5,
-  'shared/agent.ts': 7,
-  'shared/contact.ts': 3,
-  'shared/demo.ts': 12,
-  'shared/edit.ts': 15,
-  'shared/export-plan.ts': 13,
-  'shared/fit-text.ts': 37,
-  'shared/hollow.ts': 1,
-  'shared/joint-rules.ts': 30,
-  'shared/joint.ts': 6,
-  'shared/kit.ts': 19,
-  'shared/materials.ts': 4,
-  'shared/model.ts': 6,
-  'shared/pull-out.ts': 1,
-  'shared/standard-parts.ts': 5,
-  'shared/workspace.ts': 12,
   'src/App.tsx': 68,
   'src/agent/AgentPanel.tsx': 18,
   'src/agent/labels.ts': 3,

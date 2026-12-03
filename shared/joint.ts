@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { JOINT_TEXT } from './i18n/joints';
+import type { Lang } from './i18n/lang';
 import { ObjectIdSchema } from './ids';
 import { PartIdSchema, type Part } from './model';
 import { GlueIdSchema, MagnetIdSchema, PinIdSchema, ThreadSchema } from './standard-parts';
@@ -61,15 +63,11 @@ export const CONTACT_FACES: Record<Part['primitive'], Partial<Record<FaceId, Fac
   torus: {},
 };
 
-/** Traditional Chinese face labels for the user. */
-export const FACE_LABELS: Record<FaceId, string> = {
-  '+x': '右面',
-  '-x': '左面',
-  '+y': '頂面',
-  '-y': '底面',
-  '+z': '前面',
-  '-z': '後面',
-};
+/** Traditional Chinese face labels (the zh-TW side of the joint table); `faceLabel` gives any language. */
+export const FACE_LABELS: Record<FaceId, string> = JOINT_TEXT['zh-TW'].faces;
+
+/** The name of a face for the user in one language (english-ui R13), for example 右面 or "Right face". */
+export const faceLabel = (face: FaceId, lang: Lang): string => JOINT_TEXT[lang].faces[face];
 
 /** Shape of a part's face, or `null` when the face is not a contact face. */
 export function faceShape(primitive: Part['primitive'], face: FaceId): FaceShape | null {

@@ -71,7 +71,7 @@ describe('export findings', () => {
 
   it('prefixes a joint without a step with its label', () => {
     const { scoped } = kit(demoPairWithScrew());
-    const map = new Map<string, Finding[]>([['joint-1', [{ jointId: 'joint-1', severity: 'error', code: 'NO_FACE', message: 'x' }]]]);
+    const map = new Map<string, Finding[]>([['joint-1', [{ jointId: 'joint-1', severity: 'error', code: 'NO_FACE', params: { n: 0, item: '', part: '', material: '', glue: '', sameObject: false }, message: 'x' }]]]);
     expect(jointFindings(scoped, map, new Map())[0]!.message).toBe('「雙鏡頭概念裝置・外殼」↔「雙鏡頭概念裝置・外殼」：x');
   });
 
@@ -313,7 +313,7 @@ const IMAGE = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
 function sheet(ws: Workspace, image: Uint8Array | null = IMAGE, pieces = demoPieces(), title = META.title): string {
   const { bom, findings, scoped, features, steps, found } = kit(ws, pieces);
   const problems = featuresSkippedJoints(found);
-  const list = assemblyNotes(scoped, PROFILE, features).map(note => ({
+  const list = assemblyNotes(scoped, PROFILE, 'zh-TW', features).map(note => ({
     number: steps.get(note.jointId)!, text: note.text, problem: problems.has(note.jointId),
   }));
   return assemblySheetHtml({ title, date: META.date, image, bom, steps: list, findings });

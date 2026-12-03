@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { localized, type Localized } from './i18n/define';
 import { REFERENCE_LABELS } from './i18n/fidelity';
+import { JOINT_TEXT } from './i18n/joints';
 import type { Part } from './model';
 
 /**
@@ -49,7 +50,7 @@ export const INSERTS: Record<Thread, InsertSpec> = {
     // Hole for 3.2 mm: https://kb-3d.com/store/inserts-fasteners-adhesives/927-9848-cnckitchen-lead-cadmium-free-heat-set-inserts-multiple-sizes-metric.html (retailer list "M2 x 3mm - For 3.2mm holes")
     holeMm: 3.2,
     vendor: 'CNC Kitchen',
-    label: 'M2×3 熱壓螺母',
+    label: JOINT_TEXT['zh-TW'].standardInserts.M2,
   },
   M3: {
     // Length 5.7 and hole 4.0: https://cnckitchen.com/blog/are-our-heat-set-insert-datasheets-wrong (datasheet recommends 4.0 mm for M3; knurl outer diameter 4.6 mm)
@@ -60,7 +61,7 @@ export const INSERTS: Record<Thread, InsertSpec> = {
     outerMm: 4.6,
     holeMm: 4.0,
     vendor: 'CNC Kitchen',
-    label: 'M3×5.7 熱壓螺母',
+    label: JOINT_TEXT['zh-TW'].standardInserts.M3,
   },
 };
 
@@ -149,9 +150,9 @@ export interface GlueSpec {
 
 /** The three glues; how well each bonds a material is in `MATERIALS`. */
 export const GLUES: Record<GlueId, GlueSpec> = {
-  ca: { label: '瞬間膠' },
-  epoxy: { label: 'AB 膠' },
-  solvent: { label: '溶劑黏合' },
+  ca: { label: JOINT_TEXT['zh-TW'].glues.ca },
+  epoxy: { label: JOINT_TEXT['zh-TW'].glues.epoxy },
+  solvent: { label: JOINT_TEXT['zh-TW'].glues.solvent },
 };
 
 // ----- Reference parts (design-fidelity requirements 25 to 29) -----

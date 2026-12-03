@@ -7,6 +7,8 @@ import {
 } from './joint-constants';
 import { faceShape, type FaceId, type FaceShape, type JointSide } from './joint';
 import type { ModelSpec, Part } from './model';
+import { WORKSPACE_TEXT } from './i18n/workspace';
+import type { Lang } from './i18n/lang';
 import {
   WorkspaceError, assertWorkspace, findObject,
   type ObjectTransform, type SceneObject, type Workspace,
@@ -24,12 +26,19 @@ const FACE_ORDER: readonly FaceId[] = ['+x', '-x', '+y', '-y', '+z', '-z'];
 const AXIS_INDEX = { x: 0, y: 1, z: 2 } as const;
 const COS_SNAP = Math.cos(THREE.MathUtils.degToRad(SNAP_ANGLE_DEG));
 
-/** Messages of a failed `planJoin` (design 4.6). */
+/** Messages of a failed `planJoin` (design 4.6), Traditional Chinese; `joinMessage` gives any language. */
 export const JOIN_MESSAGES = {
-  NO_CONTACT_FACE: '這兩個零件沒有可以接合的平面。',
-  CANNOT_ALIGN: '兩個面的方向差太多，請先旋轉物件。',
-  NOT_TOUCHING: '這兩個面沒有貼合；已接合在一起的零件只能在接觸面上新增接合。',
+  NO_CONTACT_FACE: WORKSPACE_TEXT['zh-TW'].contact.noContactFace,
+  CANNOT_ALIGN: WORKSPACE_TEXT['zh-TW'].cannotAlign,
+  NOT_TOUCHING: WORKSPACE_TEXT['zh-TW'].contact.notTouching,
 } as const;
+
+/** The message of a failed join plan in one language (english-ui R13). */
+export function joinMessage(code: keyof typeof JOIN_MESSAGES, lang: Lang): string {
+  const words = WORKSPACE_TEXT[lang];
+  if (code === 'CANNOT_ALIGN') return words.cannotAlign;
+  return code === 'NOT_TOUCHING' ? words.contact.notTouching : words.contact.noContactFace;
+}
 
 // ---------------------------------------------------------------------------
 // 4.1 World faces

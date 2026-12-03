@@ -3,12 +3,15 @@ import { assemblyOf } from './assembly';
 import { jointFeatures, type FeatureSet, type JointFeature } from './features';
 import { ObjectIdSchema } from './ids';
 import type { Joint, JointMethod } from './joint';
-import { checkJoints, partName, sideInfo } from './joint-rules';
+import { checkJoints, findingText, partName, sideInfo } from './joint-rules';
 import { assemblyNotes, jointBom } from './kit';
 import { MATERIALS, MaterialIdSchema, type MaterialId } from './materials';
 import type { Part } from './model';
 import type { PrinterProfile } from './printer';
 import { findObject, WorkspaceError, type SceneObject, type Workspace } from './workspace';
+import { EXPORT_PLAN_TEXT } from './i18n/export-plan';
+import { colon } from './i18n/format';
+import type { Lang } from './i18n/lang';
 
 /**
  * The kit plan of the export spec (requirements 1, 4, 5, 30, 31, 56 and 63, design 4): which
@@ -25,7 +28,8 @@ export const ExportScopeSchema = z.strictObject({
 });
 export type ExportScope = z.infer<typeof ExportScopeSchema>;
 
-const NO_MODEL_MESSAGE = '目前沒有模型，請先生成設計。';
+/** The text of the empty-workspace error in one language (english-ui R13). */
+export const noModelText = (lang: Lang): string => EXPORT_PLAN_TEXT[lang].noModel;
 
 /**
  * `WorkspaceErrorCode` has no code for an empty workspace and that file belongs to
@@ -34,7 +38,7 @@ const NO_MODEL_MESSAGE = '目前沒有模型，請先生成設計。';
 export class ExportPlanError extends Error {
   readonly code = 'NO_MODEL' as const;
   constructor() {
-    super(NO_MODEL_MESSAGE);
+    super(noModelText('zh-TW'));
     this.name = 'ExportPlanError';
   }
 }
@@ -76,36 +80,35 @@ export function classifyPart(object: Pick<SceneObject, 'material'>, part: Pick<P
   return material !== null && MATERIALS[material].process === 'metal' ? 'machined' : 'printed';
 }
 
-export const METHOD_KIND_LABELS: Record<JointMethod['kind'], string> = {
-  'screw-insert': '熱壓螺母＋螺絲',
-  magnet: '磁鐵',
-  pin: '定位銷',
-  glue: '膠合',
-};
+/** The Traditional Chinese method labels; `methodLabel` gives any language. */
+export const METHOD_KIND_LABELS: Record<JointMethod['kind'], string> = EXPORT_PLAN_TEXT['zh-TW'].method;
 
-const MISSING_PART = '（已不存在的零件）';
+/** The name of a joint method in one language (english-ui R13), for example 熱壓螺母＋螺絲 or "Heat-set insert + screw". */
+export const methodLabel = (kind: JointMethod['kind'], lang: Lang): string => EXPORT_PLAN_TEXT[lang].method[kind];
 
 /** The names of a joint's two parts, qualified with the object's name when the sides belong to different objects. */
-export function jointSideNames(ws: Workspace, joint: Joint): { a: string; b: string } {
+export function jointSideNames(ws: Workspace, joint: Joint, lang: Lang): { a: string; b: string } {
   const a = sideInfo(ws, joint.a, 'a');
   const b = sideInfo(ws, joint.b, 'b');
   const cross = joint.a.objectId !== joint.b.objectId;
-  return { a: a ? partName(a, cross) : MISSING_PART, b: b ? partName(b, cross) : MISSING_PART };
+  const missing = EXPORT_PLAN_TEXT[lang].missingPart;
+  return { a: a ? partName(a, cross) : missing, b: b ? partName(b, cross) : missing };
 }
 
-/** 「A・電池」↔「B・外殼」, or 「電池」↔「外殼」 inside one object. */
-export function jointLabel(ws: Workspace, joint: Joint): string {
-  const { a, b } = jointSideNames(ws, joint);
-  return `「${a}」↔「${b}」`;
+/** 「A・電池」↔「B・外殼」, or 「電池」↔「外殼」 inside one object; in English with curly quotes. */
+export function jointLabel(ws: Workspace, joint: Joint, lang: Lang): string {
+  const { a, b } = jointSideNames(ws, joint, lang);
+  return EXPORT_PLAN_TEXT[lang].jointLabel({ a, b });
 }
 
 /**
  * Step number of every joint that has an assembly note: step n is the n-th entry of
  * `assemblyNotes`, counted from 1 (requirements 36 and 42). A joint whose face is gone has no step.
+ * Only the order of the notes is used here, so the notes are built in Traditional Chinese.
  */
 export function stepNumbers(ws: Workspace, profile: PrinterProfile, features?: FeatureSet): Map<string, number> {
   const steps = new Map<string, number>();
-  assemblyNotes(ws, profile, features).forEach((note, index) => steps.set(note.jointId, index + 1));
+  assemblyNotes(ws, profile, 'zh-TW', features).forEach((note, index) => steps.set(note.jointId, index + 1));
   return steps;
 }
 
@@ -144,16 +147,17 @@ export interface MachinedRow { name: string; objectName: string; material: Mater
 const trimMm = (value: number) => String(Number(value.toFixed(2)));
 
 /** The label of one machined feature, without its count; `null` for kinds that are never machined. */
-function machinedLabel(ws: Workspace, feature: JointFeature): string | null {
+function machinedLabel(ws: Workspace, feature: JointFeature, lang: Lang): string | null {
   const diameter = trimMm(feature.nominal.diameterMm);
+  const words = EXPORT_PLAN_TEXT[lang].machined;
   switch (feature.kind) {
     case 'tapped-hole': {
       const method = ws.joints.find(joint => joint.id === feature.jointId)?.method;
-      return method?.kind === 'screw-insert' ? `${method.size} 攻牙孔` : '攻牙孔';
+      return method?.kind === 'screw-insert' ? words.tappedHoleOf({ size: method.size }) : words.tappedHole;
     }
-    case 'drilled-hole': return `Ø${diameter} mm 通孔`;
-    case 'magnet-pocket': return `Ø${diameter}×${trimMm(feature.nominal.depthMm)} mm 磁鐵槽`;
-    case 'pin-hole': return `Ø${diameter} mm 銷孔`;
+    case 'drilled-hole': return words.drilledHole({ diameter });
+    case 'magnet-pocket': return words.magnetPocket({ diameter, depth: trimMm(feature.nominal.depthMm) });
+    case 'pin-hole': return words.pinHole({ diameter });
     default: return null;
   }
 }
@@ -162,7 +166,7 @@ function machinedLabel(ws: Workspace, feature: JointFeature): string | null {
  * Requirement 31: one row per exterior part of an aluminium or steel object, with its
  * machined features from `jointFeatures` (「M3 攻牙孔 ×2」), grouped by label in order of first use.
  */
-export function machinedRows(ws: Workspace, features: FeatureSet): MachinedRow[] {
+export function machinedRows(ws: Workspace, features: FeatureSet, lang: Lang): MachinedRow[] {
   const rows: MachinedRow[] = [];
   for (const object of ws.objects) {
     for (const part of object.model.parts) {
@@ -170,12 +174,12 @@ export function machinedRows(ws: Workspace, features: FeatureSet): MachinedRow[]
       const counts = new Map<string, number>();
       for (const feature of features.parts.get(`${object.id}:${part.id}`) ?? []) {
         if (feature.made !== 'machined') continue;
-        const label = machinedLabel(ws, feature);
+        const label = machinedLabel(ws, feature, lang);
         if (label !== null) counts.set(label, (counts.get(label) ?? 0) + 1);
       }
       rows.push({
         name: part.name, objectName: object.model.name, material: object.material!, sizeMm: sizeMm(part.dimensions),
-        features: [...counts].map(([label, count]) => `${label} ×${count}`),
+        features: [...counts].map(([label, count]) => EXPORT_PLAN_TEXT[lang].machined.count({ label, count })),
       });
     }
   }
@@ -207,7 +211,7 @@ export type ExportSummary = z.infer<typeof ExportSummarySchema>;
  * severity error or warning (at most `MAX_SUMMARY_PROBLEMS`, each prefixed with the joint's
  * label). Print pieces are counted only in the browser, so the note says so.
  */
-export function exportSummary(ws: Workspace, scope: ExportScope, profile: PrinterProfile): ExportSummary {
+export function exportSummary(ws: Workspace, scope: ExportScope, profile: PrinterProfile, lang: Lang): ExportSummary {
   const scoped = scopeWorkspace(ws, scope);
   const features = jointFeatures(scoped, profile);
   const counted = scoped.objects.map(object => {
@@ -220,18 +224,21 @@ export function exportSummary(ws: Workspace, scope: ExportScope, profile: Printe
   for (const joint of scoped.joints) {
     for (const finding of found.get(joint.id) ?? []) {
       if (finding.severity === 'info') continue;
-      problems.push({ severity: finding.severity, code: finding.code, message: `${jointLabel(scoped, joint)}：${finding.message}` });
+      problems.push({
+        severity: finding.severity, code: finding.code,
+        message: `${jointLabel(scoped, joint, lang)}${colon(lang)}${findingText(finding, lang)}`,
+      });
     }
   }
   const printed = counted.reduce((sum, object) => sum + object.printed, 0);
   return {
     scope,
     objects: counted,
-    standardParts: jointBom(scoped, profile, features).map(item => ({ label: item.label, quantity: item.quantity })),
+    standardParts: jointBom(scoped, profile, lang, features).map(item => ({ label: item.label, quantity: item.quantity })),
     unconfirmed: scoped.joints.filter(joint => !joint.confirmed).map(joint => ({
-      jointId: joint.id, label: jointLabel(scoped, joint), method: METHOD_KIND_LABELS[joint.method.kind],
+      jointId: joint.id, label: jointLabel(scoped, joint, lang), method: methodLabel(joint.method.kind, lang),
     })),
     problems: problems.slice(0, MAX_SUMMARY_PROBLEMS),
-    note: `列印零件 ${printed} 個（相連的零件會合併成一個列印件，實際數量以匯出視窗為準）`,
+    note: EXPORT_PLAN_TEXT[lang].summaryNote({ printed }),
   };
 }

@@ -29,7 +29,7 @@ export const prepareExport = defineTool({
       : { scope: 'workspace', objectId: null };
     try {
       // The user's printer profile comes with the agent request; the default applies only when it is absent.
-      const summary = exportSummary(workspace, requested, printerOf(state));
+      const summary = exportSummary(workspace, requested, printerOf(state), 'zh-TW');
       const bought = summary.objects.reduce((sum, object) => sum + object.bought, 0);
       const problems = summary.problems.length > 0 ? `，有 ${summary.problems.length} 個問題` : '';
       const text = `已開啟匯出視窗：${summary.note}，外購件 ${bought} 個，標準件 ${summary.standardParts.length} 項${problems}。請使用者按「下載完整套件」。`;

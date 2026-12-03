@@ -73,7 +73,7 @@ export function jointFindings(ws: Workspace, findings: ReadonlyMap<string, reado
   const list: ExportFinding[] = [];
   for (const joint of ws.joints) {
     const step = steps.get(joint.id) ?? null;
-    const prefix = step !== null ? `步驟 ${step}：` : `${jointLabel(ws, joint)}：`;
+    const prefix = step !== null ? `步驟 ${step}：` : `${jointLabel(ws, joint, 'zh-TW')}：`;
     for (const finding of findings.get(joint.id) ?? []) {
       list.push({
         severity: finding.severity, code: finding.code, source: 'joint', message: `${prefix}${finding.message}`,
@@ -87,7 +87,7 @@ export function jointFindings(ws: Workspace, findings: ReadonlyMap<string, reado
 /** `JOINT_UNCONFIRMED` for every joint the user has not confirmed. */
 export function unconfirmedFindings(ws: Workspace, steps: ReadonlyMap<string, number>): ExportFinding[] {
   return ws.joints.filter(joint => !joint.confirmed).map(joint => {
-    const { a, b } = jointSideNames(ws, joint);
+    const { a, b } = jointSideNames(ws, joint, 'zh-TW');
     return {
       severity: EXPORT_SEVERITY.JOINT_UNCONFIRMED, code: 'JOINT_UNCONFIRMED', source: 'export',
       message: exportMessage('JOINT_UNCONFIRMED', { a, b, method: METHOD_KIND_LABELS[joint.method.kind] }),

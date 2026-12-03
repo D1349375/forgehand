@@ -16,7 +16,7 @@ const hasWall = (part: Part): boolean => part.primitive === 'shell';
 
 /** Wall of a shell in metres: `(1 - tubeRatio) * smallest dimension / 2`. Throws for any other primitive. */
 export function shellWall(part: Part): number {
-  if (!hasWall(part)) throw new Error('只有中空殼體有壁厚。');
+  if (!hasWall(part)) throw new Error('Only a hollow shell has a wall thickness.');
   const { x, y, z } = part.dimensions;
   return ((1 - part.tubeRatio) * Math.min(x, y, z)) / 2;
 }

@@ -6,6 +6,8 @@ import { JointSchema, MAX_JOINTS, faceAllows, faceShape, type Joint, type JointM
 import { MaterialIdSchema, type MaterialId } from './materials';
 import { ModelSpecSchema, PartIdSchema, validateModel, type ModelSpec } from './model';
 import { pullOutPart } from './pull-out';
+import { WORKSPACE_TEXT } from './i18n/workspace';
+import type { Lang } from './i18n/lang';
 
 /**
  * Workspace: a plain, versioned JSON value holding several model objects, the
@@ -84,25 +86,29 @@ export type WorkspaceErrorCode =
   | 'INVALID_WORKSPACE' | 'OBJECT_LIMIT' | 'UNKNOWN_OBJECT' | 'DUPLICATE_OBJECT' | 'INVALID_SELECTION'
   | 'JOINT_LIMIT' | 'UNKNOWN_JOINT' | 'INVALID_JOINT' | 'CANNOT_ALIGN' | 'LINKED' | 'UNKNOWN_PART' | 'WHOLE_OBJECT';
 
-const MESSAGES: Record<WorkspaceErrorCode, string> = {
-  INVALID_WORKSPACE: '工作區資料無效。',
-  OBJECT_LIMIT: `工作區最多 ${MAX_OBJECTS} 個物件，請先刪除一個物件。`,
-  UNKNOWN_OBJECT: '找不到指定的物件。',
-  DUPLICATE_OBJECT: '工作區內已有相同編號的物件。',
-  INVALID_SELECTION: '選取的零件無效。',
-  JOINT_LIMIT: `工作區最多 ${MAX_JOINTS} 個接合，請先刪除一個接合。`,
-  UNKNOWN_JOINT: '找不到指定的接合。',
-  INVALID_JOINT: '接合資料無效。',
-  CANNOT_ALIGN: '兩個面的方向差太多，請先旋轉物件。',
-  LINKED: '這兩個物件還透過其他接合相連，無法單獨對齊。',
-  UNKNOWN_PART: '找不到指定的零件。',
-  WHOLE_OBJECT: '這個零件連同子零件就是整個物件，不需要拉出。',
-};
+/** The text of a workspace error in one language (english-ui R13). `WorkspaceError.message` is the zh-TW text. */
+export function workspaceErrorText(code: WorkspaceErrorCode, lang: Lang): string {
+  const words = WORKSPACE_TEXT[lang];
+  switch (code) {
+    case 'INVALID_WORKSPACE': return words.invalidWorkspace;
+    case 'OBJECT_LIMIT': return words.objectLimit({ max: MAX_OBJECTS });
+    case 'UNKNOWN_OBJECT': return words.unknownObject;
+    case 'DUPLICATE_OBJECT': return words.duplicateObject;
+    case 'INVALID_SELECTION': return words.invalidSelection;
+    case 'JOINT_LIMIT': return words.jointLimit({ max: MAX_JOINTS });
+    case 'UNKNOWN_JOINT': return words.unknownJoint;
+    case 'INVALID_JOINT': return words.invalidJoint;
+    case 'CANNOT_ALIGN': return words.cannotAlign;
+    case 'LINKED': return words.linked;
+    case 'UNKNOWN_PART': return words.unknownPart;
+    case 'WHOLE_OBJECT': return words.wholeObject;
+  }
+}
 
-/** Workspace failure. The message is fixed Traditional Chinese text without ids. */
+/** Workspace failure. `code` is the machine value; the message is the Traditional Chinese text without ids. */
 export class WorkspaceError extends Error {
   constructor(readonly code: WorkspaceErrorCode) {
-    super(MESSAGES[code]);
+    super(workspaceErrorText(code, 'zh-TW'));
     this.name = 'WorkspaceError';
   }
 }
