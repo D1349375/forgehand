@@ -1,17 +1,21 @@
-import { ToolErrorDetailSchema, type ToolResult } from '../../shared/agent';
-
+import type { Lang } from '../../shared/i18n/lang';
+import { AGENT_UI } from '../i18n/agent';
+/** What a finished tool left in the log: its outcome, the server's summary, and the error code when it failed. */
+export interface ToolLine {
+  ok: boolean | null;
+  summary?: string;
+  code?: string;
+}
 /**
- * The line shown for a finished tool: the tool result's own `summary`. Failure
- * kinds that are written for the model (they name tools, arguments or ids) get
- * a plain explanation instead; the agent corrects these on its own.
+ * The line shown for a finished tool, in `lang`. The tool result's own `summary` is used, except for failure kinds that are
+ * written for the model (they name tools, arguments or ids): those get a plain explanation instead (english-ui R21).
  * Tool labels come from the server's `tool` event, not from this file.
  */
-export function resultText(result: ToolResult): string {
-  if (!result.ok) {
-    const detail = ToolErrorDetailSchema.safeParse(result.detail);
-    if (detail.success && detail.data.code === 'UNKNOWN_TOOL') return '代理嘗試了不支援的步驟，會改用其他方式。';
-    if (detail.success && detail.data.code === 'INVALID_ARGS') return '這一步的參數不正確，代理會自行修正。';
-    if (detail.success && detail.data.code === 'UNKNOWN_OBJECT') return '代理指定的物件不存在，會改用其他方式。';
+export function resultText(result: ToolLine, lang: Lang): string {
+  if (result.ok === false) {
+    if (result.code === 'UNKNOWN_TOOL') return AGENT_UI[lang].unknownStep;
+    if (result.code === 'INVALID_ARGS') return AGENT_UI[lang].invalidArgs;
+    if (result.code === 'UNKNOWN_OBJECT') return AGENT_UI[lang].unknownObject;
   }
-  return result.summary;
+  return result.summary ?? '';
 }

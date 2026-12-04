@@ -3,6 +3,7 @@ import type { AgentTurn, ToolResult } from '../../shared/agent';
 import type { ExportScope } from '../../shared/export-plan';
 import type { Lang } from '../../shared/i18n/lang';
 import { apiHeaders } from '../i18n/api';
+import { AGENT_UI } from '../i18n/agent';
 import type { AgentRunOutcome } from '../voice/transport';
 import { applyStateEvent, type StateEffects } from './apply-state';
 import { parseAgentEvent } from './events';
@@ -32,7 +33,6 @@ export interface AgentRunOptions {
   pushTurn(turn: AgentTurn): void;
 }
 
-const CONNECTION_LOST = '連線在代理完成前中斷。已套用的變更會保留，可用「復原」還原。';
 
 /**
  * Runs one agent request at a time. All run logic is in `agentRunReducer`; this
@@ -43,6 +43,8 @@ export function useAgentRun(options: AgentRunOptions) {
   const [state, dispatch] = useReducer(agentRunReducer, initialAgentRunState);
   /** The instruction of the latest run, whoever started it (the agent panel's form or another control such as 請代理建議). */
   const [lastInstruction, setLastInstruction] = useState('');
+  /** True after a language switch cleared the display, until the next run starts (english-ui R39). */
+  const [cleared, setCleared] = useState(false);
   const optionsRef = useRef(options);
   optionsRef.current = options;
   const controllerRef = useRef<AbortController | null>(null);
@@ -61,6 +63,9 @@ export function useAgentRun(options: AgentRunOptions) {
     if (!text) return { status: 'error', message: '' };
     runningRef.current = true;
     setLastInstruction(text);
+    setCleared(false);
+    // The texts of this run are in the language it started in; a switch is not possible while it runs (english-ui R7).
+    const ui = AGENT_UI[optionsRef.current.lang];
     const controller = new AbortController();
     controllerRef.current = controller;
     const { signal } = controller;
@@ -119,18 +124,16 @@ export function useAgentRun(options: AgentRunOptions) {
         // 400 and 429 arrive as JSON before any stream starts.
         const body: unknown = await response.json().catch(() => null);
         if (signal.aborted) return outcomeOf();
-        fail(errorMessageFromBody(body, response.status));
+        fail(errorMessageFromBody(body, response.status, optionsRef.current.lang));
         return outcomeOf();
       }
 
       const { sawDone } = await readAgentStream(response.body, signal, handleFrame);
       if (signal.aborted) return outcomeOf(); // cancelled while reading: the reducer already says so
-      if (!sawDone) fail(CONNECTION_LOST);
+      if (!sawDone) fail(ui.connectionLost);
     } catch (cause) {
       if (signal.aborted) return outcomeOf(); // cancel() already moved the reducer to 'cancelled'
-      fail(cause instanceof TypeError
-        ? '無法連線到本機模型服務，請確認工作台仍在執行後重試。'
-        : '代理執行失敗，請重試。');
+      fail(cause instanceof TypeError ? ui.networkFailed : ui.runFailed);
     } finally {
       // After cancel() a newer run may own these; only the current run releases them.
       if (controllerRef.current === controller) { controllerRef.current = null; runningRef.current = false; }
@@ -147,9 +150,21 @@ export function useAgentRun(options: AgentRunOptions) {
     dispatch({ type: 'cancel' });
   }, []);
 
+  /**
+   * A language switch (english-ui R39): the log, the reply, the error and the shown instruction go, and the panel shows the
+   * note. The conversation history (`getTurns`) is kept. Ignored while a run is going.
+   */
+  const clearDisplay = useCallback(() => {
+    if (runningRef.current) return;
+    dispatch({ type: 'clear' });
+    setLastInstruction('');
+    setCleared(true);
+  }, []);
   return {
     run,
     cancel,
+    clearDisplay,
+    cleared,
     active: state.status === 'running',
     instruction: lastInstruction,
     status: state.status,

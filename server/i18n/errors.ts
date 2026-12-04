@@ -1,4 +1,4 @@
-import { defineText, type Localized } from '../../shared/i18n/define';
+import { defineText } from '../../shared/i18n/define';
 import type { Lang } from '../../shared/i18n/lang';
 
 /**
@@ -204,8 +204,3 @@ export function serverText(text: ServerText, lang: Lang): string {
 /** The zh-TW rendering, used for `GenerationError.message` so existing zh-TW assertions keep working. */
 export const serverTextZh = (text: ServerText): string => serverText(text, 'zh-TW');
 
-/**
- * The model name shown for a CLI without a configured model. Still sent as the zh-TW value: the browser
- * maps the language-neutral marker only in english-ui Task 4 (R27), so the HUD does not show a raw marker yet.
- */
-export const CLI_DEFAULT_MODEL: Localized = { 'zh-TW': 'CLI 設定預設', en: 'CLI default' };

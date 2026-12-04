@@ -130,7 +130,7 @@ describe('scene geometry and presentation', () => {
     expect(surface.material.emissiveIntensity).toBe(0.14);
     disposeObject(root);
   });  it('rejects a cycle even if data validation was bypassed', () => {
-    expect(() => buildModel(spec([part({ parentId: 'child' }), part({ id: 'child', parentId: 'body' })]), hologramPart)).toThrow('循環');
+    expect(() => buildModel(spec([part({ parentId: 'child' }), part({ id: 'child', parentId: 'body' })]), hologramPart)).toThrow('cycle');
   });
 
   it('disposes shared GPU resources exactly once', () => {

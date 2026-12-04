@@ -1,4 +1,6 @@
 import { findObject, selectParts, type Workspace } from '../../shared/workspace';
+import type { Lang } from '../../shared/i18n/lang';
+import { EDIT_MOMENT_TEXT } from '../i18n/workspace';
 
 /**
  * App's own interaction rules as pure functions, so they can be unit-tested
@@ -39,16 +41,12 @@ export type EditMoment = 'answer' | 'conflict';
 
 export type EditCheck = { ok: true } | { ok: false; message: string };
 
-const EDIT_MESSAGES: Record<EditMoment, string> = {
-  answer: '等待期間已換成另一個模型，這次修改沒有套用。',
-  conflict: '目前顯示的已是另一個物件，這次 AI 修改沒有套用。',
-};
-
 /**
  * Whether an AI edit made for `targetObjectId` may still be applied
- * (requirement 32): the object must still exist and be the active one.
+ * (requirement 32): the object must still exist and be the active one. The
+ * refusal text is in `lang` (english-ui decision 8).
  */
-export function canApplyEdit(workspace: Workspace, targetObjectId: string, when: EditMoment): EditCheck {
+export function canApplyEdit(workspace: Workspace, targetObjectId: string, when: EditMoment, lang: Lang): EditCheck {
   if (findObject(workspace, targetObjectId) && workspace.activeObjectId === targetObjectId) return { ok: true };
-  return { ok: false, message: EDIT_MESSAGES[when] };
+  return { ok: false, message: EDIT_MOMENT_TEXT[lang][when] };
 }

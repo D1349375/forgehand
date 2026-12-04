@@ -70,7 +70,7 @@ export function createPartGeometry(part: Part): THREE.BufferGeometry {
       inner.dispose();
       break;
     }
-    default: throw new Error('不支援的幾何類型，上一個模型已保留。');
+    default: throw new Error('Unsupported primitive type.');
   }
   geometry.computeBoundingBox();
   const size = geometry.boundingBox!.getSize(new THREE.Vector3());
@@ -89,7 +89,7 @@ export function buildModel(spec: ModelSpec, decorate: (geometry: THREE.BufferGeo
   const transforms = new Map<string, THREE.Group>();
   try {
     for (const part of spec.parts) {
-      if (transforms.has(part.id)) throw new Error('零件識別碼重複。');
+      if (transforms.has(part.id)) throw new Error('Duplicate part id.');
       const transform = new THREE.Group();
       transform.name = part.id;
       transform.position.set(part.position.x, part.position.y, part.position.z);
@@ -105,11 +105,11 @@ export function buildModel(spec: ModelSpec, decorate: (geometry: THREE.BufferGeo
     for (const part of spec.parts) {
       if (!part.parentId) continue;
       const parent = transforms.get(part.parentId);
-      if (!parent) throw new Error('找不到組件的父零件。');
+      if (!parent) throw new Error('Parent part not found.');
       let ancestor: THREE.Object3D | null = parent;
       const child = transforms.get(part.id)!;
       while (ancestor) {
-        if (ancestor === child) throw new Error('零件關係不可形成循環。');
+        if (ancestor === child) throw new Error('Part parent links must not form a cycle.');
         ancestor = ancestor.parent;
       }
       parent.add(child);
@@ -141,7 +141,7 @@ export function disposeObject(object: THREE.Object3D): void {
 export function modelBounds(object: THREE.Object3D) {
   object.updateMatrixWorld(true);
   const bounds = new THREE.Box3().setFromObject(object);
-  if (bounds.isEmpty()) throw new Error('模型沒有可展示的零件。');
+  if (bounds.isEmpty()) throw new Error('The model has no parts to show.');
   const sphere = bounds.getBoundingSphere(new THREE.Sphere());
   return { bounds, center: sphere.center, radius: Math.max(sphere.radius, 0.001) };
 }
@@ -154,7 +154,7 @@ export function objectsBounds(objects: Iterable<THREE.Object3D>) {
     const box = new THREE.Box3().setFromObject(object);
     if (!box.isEmpty()) bounds.union(box);
   }
-  if (bounds.isEmpty()) throw new Error('模型沒有可展示的零件。');
+  if (bounds.isEmpty()) throw new Error('The model has no parts to show.');
   const sphere = bounds.getBoundingSphere(new THREE.Sphere());
   return { bounds, center: sphere.center, radius: Math.max(sphere.radius, 0.001) };
 }

@@ -98,13 +98,13 @@ describe('buildAgentRequest', () => {
 
 describe('errorMessageFromBody', () => {
   it('shows the server message from a 400 or 429 JSON body', () => {
-    expect(errorMessageFromBody({ error: { code: 'BUSY', message: '目前已有多個生成請求，請稍後重試。' }, requestId: 'r' }, 429))
+    expect(errorMessageFromBody({ error: { code: 'BUSY', message: '目前已有多個生成請求，請稍後重試。' }, requestId: 'r' }, 429, 'zh-TW'))
       .toBe('目前已有多個生成請求，請稍後重試。');
   });
 
   it('falls back to a fixed Traditional Chinese message for anything else', () => {
-    expect(errorMessageFromBody(null, 500)).toBe('代理服務未完成，請重試。');
-    expect(errorMessageFromBody({ error: { message: 42 } }, 400)).toBe('代理服務未完成，請重試。');
-    expect(errorMessageFromBody({}, 429)).toBe('目前已有多個請求，請稍後重試。');
+    expect(errorMessageFromBody(null, 500, 'zh-TW')).toBe('代理服務未完成，請重試。');
+    expect(errorMessageFromBody({ error: { message: 42 } }, 400, 'zh-TW')).toBe('代理服務未完成，請重試。');
+    expect(errorMessageFromBody({}, 429, 'zh-TW')).toBe('目前已有多個請求，請稍後重試。');
   });
 });

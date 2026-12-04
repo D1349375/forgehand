@@ -2,7 +2,6 @@ import { createCodexAppServerProvider } from './app-server';
 import { createClaudeCodeProvider } from './claude';
 import { createCodexProvider } from './codex';
 import { createOpenAIProvider, GenerationError, type ModelProvider } from './provider';
-import { CLI_DEFAULT_MODEL } from './i18n/errors';
 
 /** Server-only selection. All implementations share the same design contract. Startup errors are English (english-ui R26). */
 export async function createModelHost(env: NodeJS.ProcessEnv = process.env): Promise<ModelProvider> {
@@ -20,9 +19,9 @@ export async function createModelHost(env: NodeJS.ProcessEnv = process.env): Pro
   catch (error) {
     // The local UI/demo remains available; real generation is never replaced.
     const safe = error instanceof GenerationError ? error : new GenerationError('APP_SERVER_FAILED', { key: 'APP_SERVER_NOT_READY' }, 503);
-    // The model label stays the zh-TW value until english-ui Task 4 maps the marker (R27).
+    // `cli-default` is a language-neutral marker; the browser shows it in the request language (english-ui R27).
     return { name: 'codex', transport: 'app-server', configured: false,
-      model: env.CODEX_MODEL?.trim() || CLI_DEFAULT_MODEL['zh-TW'], statusText: safe.text ?? { key: 'APP_SERVER_NOT_READY' },
+      model: env.CODEX_MODEL?.trim() || 'cli-default', statusText: safe.text ?? { key: 'APP_SERVER_NOT_READY' },
       async generate() { throw safe; } };
   }
 }

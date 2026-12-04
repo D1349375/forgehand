@@ -10,6 +10,8 @@
  * Task 3 (part a, shared/): every shared/ entry was removed because its count reached 0. Total then: 514 lines in 51 files.
  * Task 3 (part b, server/): every server/ entry was removed because its count reached 0. The one line left in
  * server/provider.ts (the edit rule's Chinese words for "this", english-ui R23) is an allowed entry in i18n-scan.test.ts.
+ * Task 4: every entry of src/App.tsx, src/agent/*, src/scene/* and src/workspace/* was removed (each count reached 0).
+ * Total then: 202 lines in 15 files, not counting the allowed line of server/provider.ts (export, hands, joints, print, and index.html).
  *
  * What the scan does with it: a file whose count is above its baseline fails, and so does a file that is not
  * listed and has any stray line, so new Chinese text cannot get in. A count below the baseline passes and prints
@@ -21,12 +23,6 @@
  */
 export const SCAN_BASELINE: Readonly<Record<string, number>> = Object.freeze({
   'index.html': 2,
-  'src/App.tsx': 68,
-  'src/agent/AgentPanel.tsx': 18,
-  'src/agent/labels.ts': 3,
-  'src/agent/request.ts': 1,
-  'src/agent/run-reducer.ts': 1,
-  'src/agent/useAgentRun.ts': 3,
   'src/export/ExportDialog.tsx': 16,
   'src/export/bom.ts': 25,
   'src/export/dialog-model.ts': 5,
@@ -41,9 +37,4 @@ export const SCAN_BASELINE: Readonly<Record<string, number>> = Object.freeze({
   'src/joints/card-model.ts': 13,
   'src/joints/labels.ts': 32,
   'src/print/printable.ts': 1,
-  'src/scene/SceneViewport.tsx': 5,
-  'src/scene/geometry.ts': 6,
-  'src/workspace/ObjectPanel.tsx': 9,
-  'src/workspace/app-rules.ts': 2,
-  'src/workspace/object-panel.ts': 2,
 });

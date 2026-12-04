@@ -137,25 +137,25 @@ describe('canApplyEdit', () => {
   };
 
   it.each(moments)('accepts an edit for the active object (%s)', when => {
-    expect(canApplyEdit(twoObjects(), 'b', when)).toEqual({ ok: true });
+    expect(canApplyEdit(twoObjects(), 'b', when, 'zh-TW')).toEqual({ ok: true });
   });
 
   it.each(moments)('rejects an object that exists but is not active (%s)', when => {
-    expect(canApplyEdit(twoObjects(), 'a', when)).toEqual({ ok: false, message: messages[when] });
+    expect(canApplyEdit(twoObjects(), 'a', when, 'zh-TW')).toEqual({ ok: false, message: messages[when] });
   });
 
   it.each(moments)('rejects an object that was removed (%s)', when => {
-    expect(canApplyEdit(twoObjects(), 'gone', when)).toEqual({ ok: false, message: messages[when] });
+    expect(canApplyEdit(twoObjects(), 'gone', when, 'zh-TW')).toEqual({ ok: false, message: messages[when] });
   });
 
   it.each(moments)('rejects any target in an empty workspace (%s)', when => {
-    expect(canApplyEdit(emptyWorkspace(), 'a', when)).toEqual({ ok: false, message: messages[when] });
+    expect(canApplyEdit(emptyWorkspace(), 'a', when, 'zh-TW')).toEqual({ ok: false, message: messages[when] });
   });
 
   it('does not change the workspace', () => {
     const ws = deepFreeze(twoObjects());
-    canApplyEdit(ws, 'a', 'answer');
-    canApplyEdit(ws, 'b', 'conflict');
+    canApplyEdit(ws, 'a', 'answer', 'zh-TW');
+    canApplyEdit(ws, 'b', 'conflict', 'zh-TW');
     expect(ws.activeObjectId).toBe('b');
   });
 });

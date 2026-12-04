@@ -4,6 +4,7 @@ import type { AgentEvent } from '../../src/agent/events';
 import {
   agentRunReducer, initialAgentRunState, type AgentRunAction, type AgentRunState,
 } from '../../src/agent/run-reducer';
+import { resultText } from '../../src/agent/labels';
 
 const result = (over: Partial<ToolResult> = {}): ToolResult =>
   ({ tool: 'generate_design', ok: true, summary: '已產生「測試桌」。', detail: null, stateChange: null, ...over });
@@ -28,7 +29,7 @@ describe('agentRunReducer', () => {
 
   it('logs a tool start under the label the event carries', () => {
     const state = run([event({ type: 'tool', tool: 'explode_view', label: '爆炸圖' })], started);
-    expect(state.log).toEqual([{ id: 0, kind: 'tool', label: '爆炸圖', text: '進行中', ok: null }]);
+    expect(state.log).toEqual([{ id: 0, kind: 'tool', label: '爆炸圖', text: null, ok: null }]);
     // The label is the server's, not looked up from the tool name.
     expect(run([event({ type: 'tool', tool: 'explode_view', label: '伺服器給的名稱' })], started).log[0]!.label).toBe('伺服器給的名稱');
   });
@@ -38,12 +39,12 @@ describe('agentRunReducer', () => {
       event({ type: 'tool', tool: 'edit_design', label: '修改設計' }),
       event({ type: 'result', result: result({ tool: 'edit_design', summary: '已修改：電池顏色。' }) }),
     ], started);
-    expect(state.log[1]).toEqual({ id: 1, kind: 'result', label: '修改設計', text: '已修改：電池顏色。', ok: true });
+    expect(state.log[1]).toEqual({ id: 1, kind: 'result', label: '修改設計', text: null, ok: true, summary: '已修改：電池顏色。' });
     const failed = run([
       event({ type: 'tool', tool: 'edit_design', label: '修改設計' }),
       event({ type: 'result', result: result({ ok: false, summary: '目前沒有模型，請先生成設計。', detail: { code: 'NO_MODEL', message: 'x' } }) }),
     ], started);
-    expect(failed.log[1]).toMatchObject({ ok: false, text: '目前沒有模型，請先生成設計。', label: '修改設計' });
+    expect(failed.log[1]).toMatchObject({ ok: false, summary: '目前沒有模型，請先生成設計。', code: 'NO_MODEL', label: '修改設計' });
   });
 
   it('a result takes the label of the latest tool entry, not of an earlier one', () => {
@@ -59,7 +60,7 @@ describe('agentRunReducer', () => {
 
   it('a result with no tool entry before it falls back to UNKNOWN_TOOL_LABEL', () => {
     const state = run([event({ type: 'result', result: result({ tool: 'generate_design' }) })], started);
-    expect(state.log[0]).toMatchObject({ kind: 'result', label: UNKNOWN_TOOL_LABEL });
+    expect(state.log[0]).toMatchObject({ kind: 'result', label: null });
     expect(UNKNOWN_TOOL_LABEL).toBe('其他步驟');
   });
 
@@ -163,9 +164,10 @@ describe('agentRunReducer', () => {
       detail: { code: 'UNKNOWN_OBJECT', message: 'x' },
     });
     const state = run([event({ type: 'result', result: unknown }), event({ type: 'result', result: invalid }), event({ type: 'result', result: missing })], started);
-    const text = JSON.stringify(state.log);
+    // The shown lines (rendered at display time) must not carry the tool names or arguments.
+    const text = JSON.stringify(state.log.map(entry => resultText(entry, 'zh-TW')));
     expect(text).not.toMatch(/no_such_tool|explode_view|generate_design|set_transform|ghost-7|obj-1|argsJson|amount/);
-    expect(state.log.map(entry => entry.text)).toEqual([
+    expect(state.log.map(entry => resultText(entry, 'zh-TW'))).toEqual([
       '代理嘗試了不支援的步驟，會改用其他方式。',
       '這一步的參數不正確，代理會自行修正。',
       '代理指定的物件不存在，會改用其他方式。',

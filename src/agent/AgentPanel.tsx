@@ -1,16 +1,10 @@
 import { useState } from 'react';
+import { unknownToolLabel } from '../../shared/agent';
 import { DOCK_TEXT } from '../i18n/workbench-text';
+import { AGENT_UI } from '../i18n/agent';
 import { useLang } from '../i18n/LanguageProvider';
+import { resultText } from './labels';
 import type { AgentRun } from './useAgentRun';
-import type { AgentRunStatus } from './run-reducer';
-
-const statusText: Record<AgentRunStatus, string> = {
-  idle: '尚未執行。',
-  running: '代理正在處理，可隨時取消。',
-  done: '已完成。',
-  error: '執行未完成。',
-  cancelled: '已取消；已套用的變更仍保留，可用「復原」還原。',
-};
 
 /**
  * The agent conversation panel: one instruction box, the live progress log, the
@@ -24,46 +18,46 @@ const statusText: Record<AgentRunStatus, string> = {
 export function AgentPanel({ agent, disabled = false, expanded = true, onToggle }: { agent: AgentRun; disabled?: boolean; expanded?: boolean; onToggle?: () => void }) {
   const { lang } = useLang();
   const dock = DOCK_TEXT[lang];
+  const text = AGENT_UI[lang];
   const [draft, setDraft] = useState('');
   const running = agent.status === 'running';
   const blocked = disabled && !running;
-
   const submit = () => {
-    const text = draft.trim();
-    if (!text || running || disabled) return;
+    const value = draft.trim();
+    if (!value || running || disabled) return;
     setDraft('');
-    void agent.run(text);
+    void agent.run(value);
   };
-
-  return <section className={`panel agent-panel ${expanded ? 'expanded' : 'collapsed'}`} aria-label="代理對話" data-testid="agent-panel" data-expanded={expanded}>
+  return <section className={`panel agent-panel ${expanded ? 'expanded' : 'collapsed'}`} aria-label={text.region} data-testid="agent-panel" data-expanded={expanded}>
     {onToggle && <button type="button" className="icon-button agent-toggle" aria-expanded={expanded} aria-controls="agent-details" aria-label={expanded ? dock.agentCollapse : dock.agentExpand} onClick={onToggle}><span aria-hidden="true">{expanded ? '▾' : '▴'}</span></button>}
-    {expanded && <><span className="eyebrow">AGENT</span><h2>交給代理處理</h2>
-      <p className="muted">用一句話交代任務，代理會自己選擇步驟，並逐步回報進度。</p></>}
+    {expanded && <><span className="eyebrow">AGENT</span><h2>{text.heading}</h2>
+      <p className="muted">{text.intro}</p></>}
     <form onSubmit={event => { event.preventDefault(); submit(); }}>
-      <label htmlFor="agent-instruction">任務指示</label>
+      <label htmlFor="agent-instruction">{text.instructionLabel}</label>
       <textarea id="agent-instruction" value={draft} maxLength={4000} rows={expanded ? 3 : 2} disabled={running}
         onChange={event => setDraft(event.target.value)}
-        placeholder="例如：生成一個手持掃描器，再把握把改成橘色並展開爆炸圖" />
-      <div className="input-meta"><span>代理會依序生成、修改、選取或展開零件</span><span>{draft.length}/4000</span></div>
+        placeholder={text.placeholder} />
+      <div className="input-meta"><span>{text.inputHint}</span><span>{draft.length}/4000</span></div>
       <div className="button-group">
-        <button className="button primary" type="submit" disabled={running || disabled || !draft.trim()}>執行 <span aria-hidden="true">↗</span></button>
-        {running && <button className="button ghost" type="button" onClick={agent.cancel}>取消</button>}
+        <button className="button primary" type="submit" disabled={running || disabled || !draft.trim()}>{text.run} <span aria-hidden="true">↗</span></button>
+        {running && <button className="button ghost" type="button" onClick={agent.cancel}>{text.cancel}</button>}
       </div>
     </form>
     <div className="generation-status" aria-live="polite" role="status">
-      <span className={`status-dot ${running ? 'pulsing' : ''}`} /><span>{statusText[agent.status]}</span>
+      <span className={`status-dot ${running ? 'pulsing' : ''}`} /><span>{text.status[agent.status]}</span>
     </div>
-    {blocked && <p className="small-muted" data-testid="agent-blocked">生成或修改進行中，完成或取消後才能交給代理。</p>}
+    {agent.cleared && <p className="small-muted" data-testid="agent-cleared">{text.cleared}</p>}
+    {blocked && <p className="small-muted" data-testid="agent-blocked">{text.blocked}</p>}
     {expanded && <div id="agent-details">
-      {agent.instruction && agent.status !== 'idle' && <p className="agent-sent"><span>你的指示</span>{agent.instruction}</p>}
-      {agent.log.length > 0 && <ol className="agent-log" aria-label="執行進度" data-testid="agent-log">
+      {agent.instruction && agent.status !== 'idle' && <p className="agent-sent"><span>{text.sentLabel}</span>{agent.instruction}</p>}
+      {agent.log.length > 0 && <ol className="agent-log" aria-label={text.logLabel} data-testid="agent-log">
         {agent.log.map(entry => <li key={entry.id} className={`agent-log-item ${entry.kind} ${entry.ok === false ? 'failed' : ''}`}>
-          {entry.label && <strong>{entry.label}</strong>}
-          {entry.kind === 'result' && <span className="agent-result-state">{entry.ok ? '完成' : '未完成'}</span>}
-          <span>{entry.text}</span>
+          {(entry.label ?? (entry.kind === 'result' ? unknownToolLabel(lang) : null)) && <strong>{entry.label ?? unknownToolLabel(lang)}</strong>}
+          {entry.kind === 'result' && <span className="agent-result-state">{entry.ok ? text.resultDone : text.resultFailed}</span>}
+          <span>{entry.kind === 'tool' ? text.inProgress : entry.kind === 'result' ? resultText(entry, lang) : entry.text}</span>
         </li>)}
       </ol>}
-      {agent.reply && <div className="notice success" data-testid="agent-reply"><strong>代理回覆</strong><p>{agent.reply}</p></div>}
+      {agent.reply && <div className="notice success" data-testid="agent-reply"><strong>{text.replyLabel}</strong><p>{agent.reply}</p></div>}
       {agent.error && <div className="notice warning" role="alert" data-testid="agent-error"><p>{agent.error}</p></div>}
     </div>}
   </section>;

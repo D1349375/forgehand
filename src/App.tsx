@@ -2,10 +2,11 @@ import { lazy, Suspense, useEffect, useMemo, useReducer, useRef, useState, useSy
 import type { BufferGeometry } from 'three';
 import { assemblyOf } from '../shared/assembly';
 import { realignJoint } from '../shared/contact';
-import { demoModel } from '../shared/demo';
+import { demoModelFor } from '../shared/demo';
 import { demoBraceletModel } from '../shared/demo-bracelet';
 import { FIT_UI } from '../shared/i18n/fit';
-import { applyEditPlan, describeChanges, editConflicts, EditError, EditResultSchema, validateEditPlan, type EditPlan, type EditResult } from '../shared/edit';
+import type { Lang } from '../shared/i18n/lang';
+import { applyEditPlan, describeChanges, editConflicts, editErrorText, EditError, EditResultSchema, validateEditPlan, type EditPlan, type EditResult } from '../shared/edit';
 import { newJoint, recommendJoint } from '../shared/joint-rules';
 import type { Joint } from '../shared/joint';
 import type { MaterialId } from '../shared/materials';
@@ -14,7 +15,7 @@ import type { ExportScope } from '../shared/export-plan';
 import type { DetailMode } from '../shared/edit';
 import type { PrinterProfile } from '../shared/printer';
 import {
-  MAX_OBJECTS, WorkspaceError, activeObject, addObject, createObject, emptyWorkspace, findObject, joinObjects, jointsRemovedBy, removeJoint, removeObject, replaceModel,
+  MAX_OBJECTS, WorkspaceError, workspaceErrorText, activeObject, addObject, createObject, emptyWorkspace, findObject, joinObjects, jointsRemovedBy, removeJoint, removeObject, replaceModel,
   selectParts, setActiveObject, setExplode as setWorkspaceExplode, setMaterial, setTransform, updateJoint, type ObjectTransform, type SceneObject, type Workspace,
 } from '../shared/workspace';
 import { SceneViewport, type JoinPreview, type SceneHandle, type TransformMode, type Vector } from './scene/SceneViewport';
@@ -49,6 +50,10 @@ import { FitToBodyDetailSchema, type AgentTurn, type FitToBodyDetail } from '../
 import { armProfileOf } from '../shared/fit';
 import { FitResizeError, resizeRing } from '../shared/fit-resize';
 import { apiHeaders } from './i18n/api';
+import { APP_TEXT, LANGUAGE_NAME, modelName } from './i18n/app';
+import { sceneFailureText, sceneLabels } from './i18n/scene';
+import { objectNameText } from './i18n/workspace';
+import { raw, renderUiText, ui, type UiText } from './i18n/ui-text';
 import { LanguageSwitch } from './i18n/LanguageSwitch';
 import { useLang } from './i18n/LanguageProvider';
 import { PULL_OUT_MESSAGE } from './i18n/pull-out-text';
@@ -80,7 +85,8 @@ import { StatusBar } from './workbench/StatusBar';
 import { freeArea, rectHeight, rectWidth } from './workbench/zones';
 import { canApplyEdit, pickPart } from './workspace/app-rules';
 import { ObjectPanel } from './workspace/ObjectPanel';
-import { renameObject } from './workspace/object-panel';
+import { OBJECT_NAME_MAX, ObjectNameError, renameObject } from './workspace/object-panel';
+import { cameraErrorName, cameraErrorText, cameraFailureLog, openCameraWithRetry, SUPERSEDED } from './workspace/camera-start';
 import { useWorkspace } from './workspace/useWorkspace';
 
 /** The panel context of a page that has just loaded: an empty workspace, so 生成與修改 starts open. */
@@ -90,17 +96,12 @@ const NO_PANEL_CONTEXT: PanelContext = {
 };
 type ServiceStatus = { configured: boolean; provider: string; model: string; reason?: string };
 const providerLabel = (provider?: string) => provider === 'codex' ? 'Codex CLI' : provider === 'claude' ? 'Claude Code CLI' : 'OpenAI API';
-type Pending = { result: GenerationResult; startedAt: number };
+/** `lang` is the language the explanation was written in: a switch after it was made keeps it, with a note (design 6.2). */
+type Pending = { result: GenerationResult; startedAt: number; lang: Lang };
 /** `objectId` is the object the AI answer was made for; undo/redo may leave it while the dialog is open. */
 type Conflict = { result: EditResult; parts: Part[]; startedAt: number; objectId: string };
 type Busy = null | 'generate' | 'edit';
 const MM = 1000;
-/** What the notice says after the gizmo or a hand grab changed a part (design §7.5): `both` is a hand move and turn in one grab. */
-const TRANSFORM_NOTICE = {
-  translate: '已移動零件，可按「復原」回到上一步。',
-  rotate: '已旋轉零件，可按「復原」回到上一步。',
-  both: '已移動並旋轉零件，可按「復原」回到上一步。',
-} as const;
 declare global { interface Window { __forgehandScene?: SceneHandle | null } }
 
 /** The export dialog and everything behind it (fflate, the CSG module, the GLB writer) load only when the dialog first opens. */
@@ -119,7 +120,7 @@ function cascadeNotice(before: Workspace, after: Workspace): string {
 
 export default function App() {
   const { lang } = useLang();
-  const [prompt, setPrompt] = useState('一個紅色、有四條腿的小桌子');
+  const [prompt, setPrompt] = useState(() => APP_TEXT[lang].defaultPrompt);
   const [instruction, setInstruction] = useState('');
   const [mode, setMode] = useState<'edit' | 'create'>('create');
   const [service, setService] = useState<ServiceStatus | null>(null);
@@ -145,28 +146,30 @@ export default function App() {
   const mouseJoinRef = useRef<MouseJoinState>({ step: 'off' });
   const [mouseNotice, setMouseNotice] = useState('');
   /** A rejected joint change: shown in the 接合 panel, or in the card for a card action. */
-  const [jointError, setJointError] = useState('');
-  const [cardError, setCardError] = useState('');
+  const [jointError, setJointError] = useState<UiText | null>(null);
+  const [cardError, setCardError] = useState<UiText | null>(null);
   const [printPreview, setPrintPreview] = useState<{ objectId: string; partId: string; status: 'loading' | 'ready'; geometry: BufferGeometry | null } | null>(null);
   /** Each print preview request takes a number; an answer that arrives after the preview was closed or replaced is dropped. */
   const printPreviewRequest = useRef(0);
   const [pending, setPending] = useState<Pending | null>(null);
   const [conflict, setConflict] = useState<Conflict | null>(null);
   const [busy, setBusy] = useState<Busy>(null);
-  const [message, setMessage] = useState('先開啟攝影機，再描述你想看見的物件。');
-  const [error, setError] = useState('');
-  const [clarify, setClarify] = useState('');
+  /** The status line and the notices. Each is a `UiText` (design 3.6): text made in the browser re-renders on a switch. */
+  const [message, setMessage] = useState<UiText>(ui(l => APP_TEXT[l].start));
+  /** A failure notice. Text from the server is `raw` and goes on a switch (R39); the others are `ui`. */
+  const [error, setError] = useState<UiText | null>(null);
+  const [clarify, setClarify] = useState<UiText | null>(null);
   const [editSummary, setEditSummary] = useState<{ changes: string; explanation: string } | null>(null);
-  const [adjustError, setAdjustError] = useState('');
+  const [adjustError, setAdjustError] = useState<UiText | null>(null);
   /** A rejected 物件 panel change (a bad name), shown inside that panel. */
-  const [objectError, setObjectError] = useState('');
-  const [renderError, setRenderError] = useState('');
+  const [objectError, setObjectError] = useState<UiText | null>(null);
+  const [renderError, setRenderError] = useState<UiText | null>(null);
   const [timing, setTiming] = useState<number | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const [camera, setCamera] = useState<'off' | 'starting' | 'on'>('off');
   /** Show the camera like a mirror (the user's left stays on the left). Only a rear camera is shown as-is. */
   const [mirrored, setMirrored] = useState(true);
-  const [cameraError, setCameraError] = useState('');
+  const [cameraError, setCameraError] = useState<UiText | null>(null);
   const [tryingOn, setTryingOn] = useState(false);
   const [contrast, setContrast] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -232,12 +235,12 @@ export default function App() {
         model: object.model, ringPartId, widthMm: measurement.width.mm, thicknessMm: measurement.thickness.mm, clearanceMm,
         rollDeg: placement.rollDeg, arm: armProfileOf(measurement), placement,
       });
-      if (!result.changed) { setMessage(FIT_UI[lang].numbers.sizeAlready); return null; }
+      if (!result.changed) { setMessage(ui(l => FIT_UI[l].numbers.sizeAlready)); return null; }
       const after = replaceModel(before, wornId, result.model);
-      setAdjustError(''); setEditSummary(null); setTiming(null); setRenderError('');
+      setAdjustError(null); setEditSummary(null); setTiming(null); setRenderError(null);
       timingRef.current = null;
       store.dispatch({ type: 'commit', next: after });
-      setMessage(FIT_UI[lang].numbers.sized);
+      setMessage(ui(l => FIT_UI[l].numbers.sized));
       return null;
     } catch (cause) {
       return cause instanceof FitResizeError ? cause.message : FIT_UI[lang].numbers.sizeFailed;
@@ -351,6 +354,20 @@ export default function App() {
   }
   // The service status carries a reason line in the request language, so it is fetched again after a switch.
   useEffect(() => { void refreshService(); }, [lang]);
+  // A language switch (english-ui design 6.2). Text the server wrote in the old language goes (R39), and so does the edit summary.
+  // The agent's log is cleared and the panel says so (R39). A pending approximation or conflict stays: its buttons re-render, and
+  // its explanation keeps a note (see the pending prop). The status line says the language changed (R34, short form).
+  const seenLang = useRef(lang);
+  useEffect(() => {
+    if (seenLang.current === lang) return;
+    seenLang.current = lang;
+    const dropRaw = (text: UiText | null) => (text && text.lang !== null ? null : text);
+    setError(dropRaw);
+    setClarify(dropRaw);
+    setEditSummary(null);
+    agent.clearDisplay();
+    setMessage(ui(l => APP_TEXT[l].language.switched({ to: LANGUAGE_NAME[lang] })));
+  }, [lang]);
   useEffect(() => {
     return () => {
       latest.current++;
@@ -389,29 +406,29 @@ export default function App() {
       timingRef.current = input.startedAt === null ? null : { objectId: object.id, startedAt: input.startedAt };
       return true;
     } catch (cause) {
-      setError(cause instanceof WorkspaceError ? cause.message : '無法加入這個物件，目前工作區未變更。');
-      setMessage('目前工作區未新增物件，現有物件仍可操作。');
+      setError(cause instanceof WorkspaceError ? ui(l => workspaceErrorText(cause.code, l)) : ui(l => APP_TEXT[l].errors.addFailed));
+      setMessage(ui(l => APP_TEXT[l].notice.addRejected));
       return false;
     }
   }
   /** After undo or redo: drop notices about the change that was just reverted. */
-  function afterRestore(before: Workspace, after: Workspace, label: string) {
+  function afterRestore(before: Workspace, after: Workspace, label: UiText) {
     if (after.selection.partIds.length !== before.selection.partIds.length) setTransformMode(null);
     timingRef.current = null;
-    setTiming(null); setAdjustError(''); setEditSummary(null);
+    setTiming(null); setAdjustError(null); setEditSummary(null);
     setMessage(label);
   }
   function undo() {
     if (agentActive) return;
     const before = store.current();
     const after = store.dispatch({ type: 'undo' });
-    if (after !== before) afterRestore(before, after, '已復原上一步。');
+    if (after !== before) afterRestore(before, after, ui(l => APP_TEXT[l].notice.undone));
   }
   function redo() {
     if (agentActive) return;
     const before = store.current();
     const after = store.dispatch({ type: 'redo' });
-    if (after !== before) afterRestore(before, after, '已重做。');
+    if (after !== before) afterRestore(before, after, ui(l => APP_TEXT[l].notice.redone));
   }
   /** Selection is not an undo step. Selects `ids` in the active object; unknown ids are ignored. */
   function selectInActive(ids: string[]) {
@@ -425,17 +442,26 @@ export default function App() {
 
   async function startCamera(facingMode: 'environment' | 'user' = 'environment') {
     const id = ++cameraRequest.current;
-    setCamera('starting'); setCameraError('');
+    setCamera('starting'); setCameraError(null);
     try {
-      if (!navigator.mediaDevices?.getUserMedia) throw new Error('unsupported');
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
-      if (id !== cameraRequest.current) { stream.getTracks().forEach(track => track.stop()); return; }
+      const devices = navigator.mediaDevices;
+      if (!devices?.getUserMedia) throw new Error('unsupported');
+      // A start the browser gives up on, or one another program holds for a moment, is tried again (camera-start.ts). A cancelled or
+      // replaced request stops at once, and a stream that arrives late is released.
+      const stream = await openCameraWithRetry(
+        () => devices.getUserMedia({ video: { facingMode, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false }),
+        {
+          isCurrent: () => id === cameraRequest.current,
+          release: found => found.getTracks().forEach(track => track.stop()),
+          wait: ms => new Promise<void>(resolve => { window.setTimeout(resolve, ms); }),
+        });
+      if (stream === SUPERSEDED) return;
       streamRef.current?.getTracks().forEach(track => track.stop());
       streamRef.current = stream;
       setMirrored(stream.getVideoTracks()[0]?.getSettings().facingMode !== 'environment');
       if (videoRef.current) { videoRef.current.srcObject = stream; await videoRef.current.play(); }
       if (id !== cameraRequest.current) return;
-      stream.getVideoTracks().forEach(track => { track.onended = () => { if (streamRef.current === stream) { stopCamera(); setCameraError('攝影機連線已中斷，請重新開啟。'); } }; });
+      stream.getVideoTracks().forEach(track => { track.onended = () => { if (streamRef.current === stream) { stopCamera(); setCameraError(ui(l => APP_TEXT[l].camera.ended)); } }; });
       setCamera('on');
     } catch (cause) {
       if (id !== cameraRequest.current) return;
@@ -444,12 +470,10 @@ export default function App() {
       setTryingOn(false);
       setHandsOn(true);
       resetCameraSession();
-      const name = cause instanceof DOMException ? cause.name : '';
-      setCameraError(name === 'NotAllowedError' || name === 'SecurityError'
-        ? '攝影機授權遭拒。請在瀏覽器網址列允許攝影機後，重新開啟。你仍可操作 3D 模型。'
-        : name === 'NotFoundError' ? '找不到攝影機。請連接設備後重新開啟。'
-        : name === 'NotReadableError' ? '攝影機可能正被其他程式使用。請關閉佔用程式後重試。'
-        : '無法開啟攝影機。請確認使用 localhost、安全連線與可用的攝影機，再重新開啟。');
+      // Only the final failure gets here. The log carries the error name, never the message or a device label.
+      const name = cameraErrorName(cause);
+      console.warn(cameraFailureLog(name));
+      setCameraError(ui(l => cameraErrorText(name, l)));
     }
   }
   function stopCamera() {
@@ -483,10 +507,10 @@ export default function App() {
   }
   function applyResult(result: GenerationResult, startedAt: number) {
     if (!result.design.model) return;
-    setRenderError(''); setTiming(null); setEditSummary(null); setClarify('');
+    setRenderError(null); setTiming(null); setEditSummary(null); setClarify(null);
     if (!addNewObject({ model: result.design.model, source: result.source, providerModel: result.model, startedAt })) return;
     setMode('edit');
-    setMessage('資料驗證完成，正在建立 3D 草案。');
+    setMessage(ui(l => APP_TEXT[l].notice.building));
   }
 
   /** Shared request lifecycle for generation and AI edits. */
@@ -496,8 +520,8 @@ export default function App() {
     const abort = new AbortController(); controller.current = abort;
     const requestId = crypto.randomUUID(); const startedAt = performance.now();
     requestStarted.current = startedAt; lastFailed.current = kind;
-    setPending(null); setConflict(null); setError(''); setClarify(''); setBusy(kind); setElapsed(0);
-    setMessage(kind === 'edit' ? '正在理解修改指示，模型仍可旋轉、選取與調整。' : '正在理解描述並建立模型資料，現有模型仍可操作。');
+    setPending(null); setConflict(null); setError(null); setClarify(null); setBusy(kind); setElapsed(0);
+    setMessage(ui(l => APP_TEXT[l].notice.understanding[kind]));
     // Let the server's configurable timeout (max 300s) and process cleanup
     // return a meaningful error before using this final network fallback.
     const timeout = window.setTimeout(() => abort.abort('timeout'), 340_000);
@@ -507,94 +531,98 @@ export default function App() {
       if (id !== latest.current) return;
       if (!response.ok) {
         const details = body as { error?: { message?: string } };
-        throw new Error(details.error?.message || '模型服務未完成，請重試。');
+        throw new Error(details.error?.message || APP_TEXT[lang].errors.serviceIncomplete);
       }
       accept(body, requestId, startedAt);
     } catch (cause) {
       if (id !== latest.current) return;
       const hasObjects = store.current().objects.length > 0;
-      const retained = hasObjects ? (kind === 'edit' ? '目前模型未變更。' : '已保留上一個成功模型。') : '目前尚未建立模型。';
-      setError(abort.signal.aborted ? `這次${kind === 'edit' ? '修改' : '生成'}已逾時，${retained}可重試或簡化描述。`
-        : cause instanceof SyntaxError ? `模型服務回覆資料無法讀取，${retained}請重試。`
-        : cause instanceof TypeError ? `無法連線到本機模型服務，${retained}請確認工作台仍在執行後重試。`
-        : cause instanceof Error ? cause.message : '請求失敗，請重試。');
-      setMessage(hasObjects ? `${kind === 'edit' ? '修改' : '生成'}未完成，目前模型仍可操作。` : '生成未完成，目前尚未建立模型。');
+      // What is kept depends on whether the workspace has a model; the failure text is built from the parts of the request kind.
+      const retainedOf = (l: Lang) => hasObjects ? APP_TEXT[l].retained[kind] : APP_TEXT[l].retained.none;
+      // Text the server wrote in the request language is `raw`; the failures the browser makes are `ui` and re-render on a switch.
+      setError(abort.signal.aborted ? ui(l => APP_TEXT[l].errors.timedOut({ kind: APP_TEXT[l].requestKind[kind], retained: retainedOf(l) }))
+        : cause instanceof SyntaxError ? ui(l => APP_TEXT[l].errors.unreadable({ retained: retainedOf(l) }))
+        : cause instanceof TypeError ? ui(l => APP_TEXT[l].errors.offline({ retained: retainedOf(l) }))
+        : cause instanceof Error ? raw(cause.message, lang) : ui(l => APP_TEXT[l].errors.requestFailed));
+      setMessage(ui(l => APP_TEXT[l].notice.unfinished[hasObjects ? kind : 'none']));
     } finally { window.clearTimeout(timeout); if (id === latest.current) { setBusy(null); controller.current = null; } }
   }
 
   async function generate() {
     if (agentActive) return;
-    if (!prompt.trim()) { setError('請先描述想建立的物件。'); return; }
+    if (!prompt.trim()) { setError(ui(l => APP_TEXT[l].errors.promptEmpty)); return; }
     await callModel('generate', '/api/generate', { prompt: prompt.trim(), detail: detailMode }, (body, requestId, startedAt) => {
       let result: GenerationResult;
       try { result = validateGenerationResult(body); }
-      catch { throw new Error('模型服務返回無效資料，已保留上一個成功模型。請重試或調整描述。'); }
-      if (result.requestId !== requestId) throw new Error('模型回應與目前請求不符，已保留上一個成功模型。');
+      catch { throw new Error(APP_TEXT[lang].errors.invalidData); }
+      if (result.requestId !== requestId) throw new Error(APP_TEXT[lang].errors.mismatch);
       setService({ configured: true, provider: result.source, model: result.model });
-      if (result.design.status === 'unsupported') { setError(result.design.explanation); setMessage('目前描述尚未建立模型。'); return; }
-      if (result.design.status === 'approximation') { setPending({ result, startedAt }); setMessage('這份描述需要近似處理，請先確認方案。'); return; }
+      if (result.design.status === 'unsupported') { setError(raw(result.design.explanation, lang)); setMessage(ui(l => APP_TEXT[l].notice.unsupported)); return; }
+      if (result.design.status === 'approximation') { setPending({ result, startedAt, lang }); setMessage(ui(l => APP_TEXT[l].notice.approximation)); return; }
       applyResult(result, startedAt);
     });
   }
 
   function applyEdit(plan: EditPlan, result: EditResult, startedAt: number, objectId: string) {
     const before = store.current();
-    const check = canApplyEdit(before, objectId, 'conflict');
+    const check = canApplyEdit(before, objectId, 'conflict', lang);
     const target = check.ok ? findObject(before, objectId) : null;
     if (!check.ok || !target) {
       setConflict(null);
-      setError(check.ok ? '' : check.message);
-      setMessage('修改未套用，目前模型仍可操作。');
+      setError(check.ok ? null : raw(check.message, lang));
+      setMessage(ui(l => APP_TEXT[l].notice.editDropped));
       return;
     }
     try {
       const { model, changes } = applyEditPlan(target.model, plan);
-      setRenderError(''); setTiming(null); setConflict(null);
+      setRenderError(null); setTiming(null); setConflict(null);
       const edited = replaceModel(before, target.id, model, { source: result.source, providerModel: result.model });
       store.dispatch({ type: 'commit', next: selectParts(edited, target.id, [...changes.added, ...changes.updated]), before });
       timingRef.current = { objectId: target.id, startedAt };
-      setEditSummary({ changes: describeChanges(target.model, model, changes, 'zh-TW'), explanation: plan.explanation });
+      setEditSummary({ changes: describeChanges(target.model, model, changes, lang), explanation: plan.explanation });
       setInstruction('');
-      setMessage(`修改已套用，可按「復原」回到上一步。${cascadeNotice(before, edited)}`);
+      const suffix = cascadeNotice(before, edited);
+      setMessage(ui(l => APP_TEXT[l].notice.editApplied + suffix));
     } catch (cause) {
       setConflict(null);
-      setError(`${cause instanceof EditError ? cause.message : '修改無法套用。'}目前模型未變更。`);
-      setMessage('修改未套用，目前模型仍可操作。');
+      const reason = cause instanceof EditError ? { code: cause.code, params: cause.params } : null;
+      setError(ui(l => APP_TEXT[l].errors.editRejected({ reason: reason ? editErrorText(reason, l) : APP_TEXT[l].errors.editFailed })));
+      setMessage(ui(l => APP_TEXT[l].notice.editDropped));
     }
   }
 
   async function edit() {
     if (agentActive) return;
     const base = activeObject(store.current());
-    if (!base) { setError('請先生成或載入一個模型。'); return; }
-    if (!instruction.trim()) { setError('請輸入想怎麼修改目前模型。'); return; }
+    if (!base) { setError(ui(l => APP_TEXT[l].errors.noModel)); return; }
+    if (!instruction.trim()) { setError(ui(l => APP_TEXT[l].errors.noInstruction)); return; }
     const selection = store.current().selection.partIds.filter(id => base.model.parts.some(part => part.id === id));
     await callModel('edit', '/api/edit', { instruction: instruction.trim(), model: base.model, selectedPartIds: selection, detail: detailMode }, (body, requestId, startedAt) => {
       let result: EditResult;
       try { result = EditResultSchema.parse(body) as EditResult; result.plan = validateEditPlan(result.plan); }
-      catch { throw new Error('模型服務返回無效的修改資料，目前模型未變更。請重試或換個說法。'); }
-      if (result.requestId !== requestId) throw new Error('模型回應與目前請求不符，目前模型未變更。');
+      catch { throw new Error(APP_TEXT[lang].errors.editInvalid); }
+      if (result.requestId !== requestId) throw new Error(APP_TEXT[lang].errors.editMismatch);
       setService({ configured: true, provider: result.source, model: result.model });
       const { plan } = result;
-      if (plan.status === 'clarify') { setClarify(plan.explanation); setMessage('需要你補充一點資訊，目前模型未變更。'); return; }
-      if (plan.status === 'unsupported') { setError(plan.explanation); setMessage('這次修改無法處理，目前模型未變更。'); return; }
-      const check = canApplyEdit(store.current(), base.id, 'answer');
+      if (plan.status === 'clarify') { setClarify(raw(plan.explanation, lang)); setMessage(ui(l => APP_TEXT[l].notice.clarify)); return; }
+      if (plan.status === 'unsupported') { setError(raw(plan.explanation, lang)); setMessage(ui(l => APP_TEXT[l].notice.editUnsupported)); return; }
+      const check = canApplyEdit(store.current(), base.id, 'answer', lang);
       const current = check.ok ? findObject(store.current(), base.id) : null;
       if (!check.ok || !current) {
-        setError(check.ok ? '' : check.message); setMessage('修改未套用，目前模型仍可操作。'); return;
+        setError(check.ok ? null : raw(check.message, lang)); setMessage(ui(l => APP_TEXT[l].notice.editDropped)); return;
       }
       const parts = editConflicts(base.model, current.model, plan);
-      if (parts.length) { setConflict({ result, parts, startedAt, objectId: base.id }); setMessage('AI 修改與你剛才的手動調整有衝突，請選擇要保留哪一個。'); return; }
+      if (parts.length) { setConflict({ result, parts, startedAt, objectId: base.id }); setMessage(ui(l => APP_TEXT[l].notice.conflict)); return; }
       applyEdit(plan, result, startedAt, base.id);
     });
   }
 
   function loadDemo() {
     if (agentActive) return;
-    invalidateRequest(); setError(''); setRenderError(''); setTiming(null); setEditSummary(null); setClarify('');
-    if (!addNewObject({ model: demoKind === 'bracelet' ? demoBraceletModel(lang) : demoModel, source: 'demo', providerModel: '本機示範資料', startedAt: null })) return;
+    invalidateRequest(); setError(null); setRenderError(null); setTiming(null); setEditSummary(null); setClarify(null);
+    if (!addNewObject({ model: demoKind === 'bracelet' ? demoBraceletModel(lang) : demoModelFor(lang), source: 'demo', providerModel: APP_TEXT[lang].demoSource, startedAt: null })) return;
     setMode('edit');
-    setMessage('已載入預先建立的示範模型，這不是 AI 生成結果。');
+    setMessage(ui(l => APP_TEXT[l].notice.demoLoaded));
   }
 
   /**
@@ -608,8 +636,8 @@ export default function App() {
       if (after.display.explode > 0) setTransformMode(null);
       return;
     }
-    setPending(null); setConflict(null); setEditSummary(null); setClarify('');
-    setTiming(null); setRenderError('');
+    setPending(null); setConflict(null); setEditSummary(null); setClarify(null);
+    setTiming(null); setRenderError(null);
     store.dispatch({ type: 'commit', next: after, before });
     // The object whose model was added or replaced is the one whose render time is shown.
     const previous = new Map(before.objects.map(object => [object.id, object.model]));
@@ -617,52 +645,56 @@ export default function App() {
     timingRef.current = built ? { objectId: built.id, startedAt: performance.now() } : null;
     if (after.display.explode > 0) setTransformMode(null);
     if (objectOp === 'pull-out') {
-      // The new object is the one in `after` that was not in `before`. Traditional Chinese until the language switch reaches this message.
+      // The new object is the one in `after` that was not in `before`.
       const pulled = after.objects.find(object => !before.objects.some(old => old.id === object.id));
       const name = pulled?.model.name ?? '';
       const joined = after.joints.find(joint => !before.joints.some(old => old.id === joint.id));
       if (joined) {
         // create_joint on two parts of one object (requirement 50): open the new joint's card, as a mouse join does.
         const objectName = (id: string) => after.objects.find(object => object.id === id)?.model.name ?? '';
-        setOpenJointId(joined.id); setCardError('');
-        setMessage(PULL_OUT_MESSAGE['zh-TW'].agentPulledAndJoined({ name, a: objectName(joined.a.objectId), b: objectName(joined.b.objectId) }));
+        setOpenJointId(joined.id); setCardError(null);
+        const names = { name, a: objectName(joined.a.objectId), b: objectName(joined.b.objectId) };
+        setMessage(ui(l => PULL_OUT_MESSAGE[l].agentPulledAndJoined(names)));
         return;
       }
-      setMessage(PULL_OUT_MESSAGE['zh-TW'].agentPulledOut({ name }) + cascadeNotice(before, after));
+      const suffix = cascadeNotice(before, after);
+      setMessage(ui(l => PULL_OUT_MESSAGE[l].agentPulledOut({ name }) + suffix));
       return;
     }
-    if (after.objects.length > before.objects.length) { setMode('edit'); setMessage('代理已建立新物件，可按「復原」回到上一步。'); }
-    else if (after.objects.length < before.objects.length) setMessage('代理已刪除物件，可按「復原」回到上一步。' + cascadeNotice(before, after));
-    else if (built) setMessage('代理已修改物件，可按「復原」回到上一步。' + cascadeNotice(before, after));
+    if (after.objects.length > before.objects.length) { setMode('edit'); setMessage(ui(l => APP_TEXT[l].notice.agentCreated)); }
+    else if (after.objects.length < before.objects.length) { const suffix = cascadeNotice(before, after); setMessage(ui(l => APP_TEXT[l].notice.agentDeleted + suffix)); }
+    else if (built) { const suffix = cascadeNotice(before, after); setMessage(ui(l => APP_TEXT[l].notice.agentModified + suffix)); }
     else if (after.joints.some(joint => !before.joints.some(old => old.id === joint.id))) {
       // A joint the agent created: open its card, as a mouse join does.
-      setOpenJointId(after.joints.find(joint => !before.joints.some(old => old.id === joint.id))!.id); setCardError('');
-      setMessage('代理已建立接合，可按「復原」回到上一步。');
+      setOpenJointId(after.joints.find(joint => !before.joints.some(old => old.id === joint.id))!.id); setCardError(null);
+      setMessage(ui(l => APP_TEXT[l].notice.agentJoined));
     }
-    else if (after.joints.length < before.joints.length) setMessage('代理已刪除接合。');
-    else if (after.joints !== before.joints) setMessage('代理已更新接合。');
-    else if (after.objects.some(object => object.material !== before.objects.find(old => old.id === object.id)?.material)) setMessage('代理已設定材料。');
-    else setMessage('代理已調整物件位置，可按「復原」回到上一步。');
+    else if (after.joints.length < before.joints.length) setMessage(ui(l => APP_TEXT[l].notice.agentJointRemoved));
+    else if (after.joints !== before.joints) setMessage(ui(l => APP_TEXT[l].notice.agentJointUpdated));
+    else if (after.objects.some(object => object.material !== before.objects.find(old => old.id === object.id)?.material)) setMessage(ui(l => APP_TEXT[l].notice.agentMaterial));
+    else setMessage(ui(l => APP_TEXT[l].notice.agentMoved));
   }
   /** Local, immediate change; validated exactly like AI output before display. */
-  function adjust(next: ModelSpec, label: string): boolean {
+  function adjust(next: ModelSpec, label: UiText): boolean {
     const before = store.current();
     const current = activeObject(before);
     if (!current) return false;
     try {
       const model = validateModel(next);
       const after = replaceModel(before, current.id, model);
-      setAdjustError(''); setEditSummary(null); setTiming(null); setRenderError('');
+      setAdjustError(null); setEditSummary(null); setTiming(null); setRenderError(null);
       timingRef.current = null;
       store.dispatch({ type: 'commit', next: after });
-      setMessage(label + cascadeNotice(before, after));
+      const suffix = cascadeNotice(before, after);
+      setMessage(ui(l => label.render(l) + suffix));
       return true;
-    } catch (cause) {
-      setAdjustError(`這個調整未通過資料驗證，未套用。${cause instanceof Error ? cause.message.slice(0, 120) : ''}`);
+    } catch {
+      // The validator's own text is not shown (R46): the fixed sentence says what happened.
+      setAdjustError(ui(l => APP_TEXT[l].errors.adjustInvalid));
       return false;
     }
   }
-  function updatePart(id: string, patch: Partial<Part>, label = '已調整零件，可按「復原」回到上一步。') {
+  function updatePart(id: string, patch: Partial<Part>, label: UiText = ui(l => APP_TEXT[l].notice.partChanged)) {
     if (agentActive) return;
     const current = activeObject(store.current());
     if (!current) return;
@@ -674,16 +706,17 @@ export default function App() {
     if (!current || !selected.length) return;
     const removing = new Set(selected);
     const child = current.model.parts.find(part => part.parentId && removing.has(part.parentId) && !removing.has(part.id));
-    if (child) { setAdjustError(`「${child.name}」仍依附在要刪除的零件上，請先刪除或調整子零件。`); return; }
-    if (removing.size >= current.model.parts.length) { setAdjustError('模型至少需要保留一個零件。'); return; }
+    if (child) { const childName = child.name; setAdjustError(ui(l => APP_TEXT[l].errors.attached({ name: childName }))); return; }
+    if (removing.size >= current.model.parts.length) { setAdjustError(ui(l => APP_TEXT[l].errors.keepOne)); return; }
     // replaceModel drops the removed parts from the selection.
-    if (adjust({ ...current.model, parts: current.model.parts.filter(part => !removing.has(part.id)) }, `已刪除 ${selected.length} 個零件，可按「復原」回到上一步。`)) setTransformMode(null);
+    const count = selected.length;
+    if (adjust({ ...current.model, parts: current.model.parts.filter(part => !removing.has(part.id)) }, ui(l => APP_TEXT[l].notice.partsDeleted({ n: count })))) setTransformMode(null);
   }
   function pick(objectId: string | null, id: string | null, additive: boolean) {
     if (agentActive) return;
     // During a mouse join a click chooses a part for the join instead of selecting it (the part list and hand pinches too).
     if (mouseJoinRef.current.step !== 'off') { stepMouseJoin({ type: 'pick', objectId, partId: id }); return; }
-    setAdjustError('');
+    setAdjustError(null);
     const before = store.current();
     const next = pickPart(before, objectId, id, additive);
     if (next !== before) store.dispatch({ type: 'replace', next });
@@ -691,43 +724,47 @@ export default function App() {
   /** 物件 panel changes. Switching is not an undo step; rename, move and delete are one each. */
   function activateObject(id: string) {
     if (agentActive) return;
-    setObjectError(''); setAdjustError('');
+    setObjectError(null); setAdjustError(null);
     const before = store.current();
     try {
       const next = setActiveObject(before, id);
       if (next !== before) store.dispatch({ type: 'replace', next });
-    } catch { setObjectError('找不到這個物件，工作區未變更。'); }
+    } catch { setObjectError(ui(l => APP_TEXT[l].errors.objectMissing)); }
   }
-  function commitObjectChange(change: (before: Workspace) => Workspace, label: string) {
+  function commitObjectChange(change: (before: Workspace) => Workspace, label: UiText) {
     if (agentActive) return;
     const before = store.current();
     try {
       const next = change(before);
-      setObjectError('');
+      setObjectError(null);
       if (next === before) return;
-      setEditSummary(null); setAdjustError('');
+      setEditSummary(null); setAdjustError(null);
       store.dispatch({ type: 'commit', next });
-      setMessage(label + cascadeNotice(before, next));
+      const suffix = cascadeNotice(before, next);
+      setMessage(ui(l => label.render(l) + suffix));
     } catch (cause) {
-      setObjectError(cause instanceof WorkspaceError ? '這個物件調整未通過驗證，未套用。' : cause instanceof Error ? cause.message : '物件調整失敗，未套用。');
+      // A rejected name gets its own message; any other error gets the fixed sentence, never its own text (R46).
+      setObjectError(cause instanceof WorkspaceError ? ui(l => APP_TEXT[l].errors.objectInvalid)
+        : cause instanceof ObjectNameError ? ui(l => objectNameText(cause.code, OBJECT_NAME_MAX, l))
+        : ui(l => APP_TEXT[l].errors.objectFailed));
     }
   }
-  const renameObjectTo = (id: string, text: string) => commitObjectChange(ws => renameObject(ws, id, text), '已重新命名物件，可按「復原」回到上一步。');
+  const renameObjectTo = (id: string, text: string) => commitObjectChange(ws => renameObject(ws, id, text), ui(l => APP_TEXT[l].notice.objectRenamed));
   /** An object that is joined to others moves with its whole assembly (one undo step); the notice says how many others moved. */
   const moveObject = (id: string, patch: { position?: ObjectTransform['position']; rotation?: ObjectTransform['rotation'] }) => {
     const others = assemblyOf(store.current(), id).length - 1;
-    commitObjectChange(ws => setTransform(ws, id, patch), others > 0 ? JOINT_NOTICES.assemblyMoved(others) : '已調整物件位置，可按「復原」回到上一步。');
+    commitObjectChange(ws => setTransform(ws, id, patch), others > 0 ? ui(() => JOINT_NOTICES.assemblyMoved(others)) : ui(l => APP_TEXT[l].notice.objectMoved));
   };
-  const deleteObject = (id: string) => commitObjectChange(ws => removeObject(ws, id), '已刪除物件，可按「復原」回到上一步。');
+  const deleteObject = (id: string) => commitObjectChange(ws => removeObject(ws, id), ui(l => APP_TEXT[l].notice.objectDeleted));
   function setExplodeAmount(amount: number) {
     const before = store.current();
     if (before.objects.length > 0) store.dispatch({ type: 'replace', next: setWorkspaceExplode(before, amount) });
     if (amount > 0) setTransformMode(null);
   }
   /** The gizmo and a hand grab share this path: one commit, one undo step. */
-  function onTransform(objectId: string, id: string, position: Vector, rotation: Vector, kind: keyof typeof TRANSFORM_NOTICE) {
+  function onTransform(objectId: string, id: string, position: Vector, rotation: Vector, kind: 'translate' | 'rotate' | 'both') {
     if (agentActive || objectId !== store.current().activeObjectId) return;
-    updatePart(id, { position, rotation }, TRANSFORM_NOTICE[kind]);
+    updatePart(id, { position, rotation }, ui(l => APP_TEXT[l].transform[kind]));
   }
   /** A fist moved a whole object: the 物件 panel's path, one undo step (an object joined to others moves with its assembly). */
   function onObjectMove(objectId: string, position: Vector) {
@@ -753,7 +790,7 @@ export default function App() {
       } else if (result.bPosition) {
         moves.push({ objectId: result.bId, transform: { position: result.bPosition, rotation: b.rotation } });
       }
-      setEditSummary(null); setAdjustError(''); setObjectError(''); setJointError(''); setCardError('');
+      setEditSummary(null); setAdjustError(null); setObjectError(null); setJointError(null); setCardError(null);
       if (result.kind === 'join') {
         const moved = moves.reduce((ws, move) => setTransform(ws, move.objectId, move.transform), before);
         const joint = newJoint(moved, { id: crypto.randomUUID(), createdAt: new Date().toISOString(), a: result.a, b: result.b }, printer);
@@ -761,7 +798,7 @@ export default function App() {
         store.dispatch({ type: 'commit', next });
         setOpenJointId(joint.id);
         const names = jointSideNames(next, joint);
-        setMessage(JOINT_NOTICES.joined(names.a, names.b));
+        setMessage(ui(() => JOINT_NOTICES.joined(names.a, names.b)));
         return true;
       }
       if (moves.length === 0) return false;
@@ -769,10 +806,10 @@ export default function App() {
       if (next === before) return false;
       store.dispatch({ type: 'commit', next });
       const others = moves.reduce((count, move) => count + assemblyOf(before, move.objectId).length - 1, 0);
-      setMessage(others > 0 ? JOINT_NOTICES.assemblyMoved(others) : '已調整物件位置，可按「復原」回到上一步。');
+      setMessage(others > 0 ? ui(() => JOINT_NOTICES.assemblyMoved(others)) : ui(l => APP_TEXT[l].notice.objectMoved));
       return true;
     } catch (cause) {
-      setObjectError(cause instanceof WorkspaceError ? '這個物件調整未通過驗證，未套用。' : '物件調整失敗，未套用。');
+      setObjectError(cause instanceof WorkspaceError ? ui(l => APP_TEXT[l].errors.objectInvalid) : ui(l => APP_TEXT[l].errors.objectFailed));
       return false;
     }
   }
@@ -783,7 +820,7 @@ export default function App() {
   useEffect(() => {
     stepMouseJoin({ type: 'workspace-changed' });
     closePrintPreview();
-    setJointError(''); setCardError('');
+    setJointError(null); setCardError(null);
   }, [workspace.objects, workspace.joints, printer]);
   // An agent run starting cancels the mouse join.
   useEffect(() => { if (agentActive) stepMouseJoin({ type: 'cancel' }); }, [agentActive]);
@@ -832,7 +869,7 @@ export default function App() {
   }
   function startMouseJoin() {
     if (agentActive) return;
-    setTransformMode(null); setJointError(''); setCardError('');
+    setTransformMode(null); setJointError(null); setCardError(null);
     stepMouseJoin({ type: 'start' });
   }
   /** 確認接合: the aligned move and the new joint in one result, so one undo step; the card opens. */
@@ -845,30 +882,31 @@ export default function App() {
       const moved = moves.reduce((ws, move) => setTransform(ws, move.objectId, move.transform), before);
       const joint = newJoint(moved, { id: crypto.randomUUID(), createdAt: new Date().toISOString(), a: state.plan.a, b: state.plan.b }, printer);
       const next = joinObjects(before, { moves, joint });
-      setEditSummary(null); setAdjustError(''); setJointError(''); setCardError('');
+      setEditSummary(null); setAdjustError(null); setJointError(null); setCardError(null);
       mouseJoinRef.current = { step: 'off' }; setMouseJoin({ step: 'off' }); setMouseNotice('');
       store.dispatch({ type: 'commit', next });
       setOpenJointId(joint.id);
       const names = jointSideNames(next, joint);
-      setMessage(JOINT_NOTICES.joined(names.a, names.b));
+      setMessage(ui(() => JOINT_NOTICES.joined(names.a, names.b)));
     } catch (cause) {
-      setJointError(cause instanceof WorkspaceError ? cause.message : JOINT_NOTICES.rejected);
+      setJointError(cause instanceof WorkspaceError ? ui(l => workspaceErrorText(cause.code, l)) : ui(() => JOINT_NOTICES.rejected));
     }
   }
   /** One joint change: one commit and a notice, with the cascade suffix when it removed joints. A rejected change is reported through `report`. */
-  function commitJointChange(change: (before: Workspace) => Workspace, label: string, report: (message: string) => void): boolean {
+  function commitJointChange(change: (before: Workspace) => Workspace, label: string, report: (message: UiText | null) => void): boolean {
     if (agentActive) return false;
     const before = store.current();
     try {
       const next = change(before);
-      report('');
+      report(null);
       if (next === before) return false;
-      setEditSummary(null); setAdjustError('');
+      setEditSummary(null); setAdjustError(null);
       store.dispatch({ type: 'commit', next });
-      setMessage(label + cascadeNotice(before, next));
+      const suffix = cascadeNotice(before, next);
+      setMessage(ui(() => label + suffix));
       return true;
     } catch (cause) {
-      report(cause instanceof WorkspaceError ? cause.message : JOINT_NOTICES.rejected);
+      report(cause instanceof WorkspaceError ? ui(l => workspaceErrorText(cause.code, l)) : ui(() => JOINT_NOTICES.rejected));
       return false;
     }
   }
@@ -882,7 +920,7 @@ export default function App() {
   function removeJointById(id: string) {
     if (commitJointChange(ws => removeJoint(ws, id), JOINT_NOTICES.removed, setCardError)) setOpenJointId(null);
   }
-  const setObjectMaterial = (id: string, material: MaterialId | null) => commitObjectChange(ws => setMaterial(ws, id, material), JOINT_NOTICES.material);
+  const setObjectMaterial = (id: string, material: MaterialId | null) => commitObjectChange(ws => setMaterial(ws, id, material), ui(() => JOINT_NOTICES.material));
   function changeDetailMode(next: DetailMode) {
     setDetailMode(next);
     saveDetailMode(browserStorage(), next);
@@ -916,7 +954,7 @@ export default function App() {
     } catch {
       if (request !== printPreviewRequest.current) return;
       setPrintPreview(null);
-      setCardError(JOINT_NOTICES.previewFailed);
+      setCardError(ui(() => JOINT_NOTICES.previewFailed));
     }
   }
   const previewState: PrintPreviewState | null = printPreview ? { objectId: printPreview.objectId, partId: printPreview.partId, status: printPreview.status } : null;
@@ -1017,30 +1055,34 @@ export default function App() {
       <CreatePanel lang={lang} detailMode={detailMode} onDetailMode={changeDetailMode} agentActive={agentActive} hasActive={Boolean(active)} editing={editing} onMode={setMode}
         prompt={prompt} onPrompt={setPrompt} onGenerate={() => void generate()} instruction={instruction} onInstruction={setInstruction} onEdit={() => void edit()}
         selectedNames={selectedParts.map(part => part.name)} atLimit={atLimit} maxObjects={MAX_OBJECTS}
-        error={error} retryKind={lastFailed.current} onRetry={() => void (lastFailed.current === 'edit' ? edit() : generate())} clarify={clarify} editSummary={editSummary}
+        error={renderUiText(error, lang)} retryKind={lastFailed.current} onRetry={() => void (lastFailed.current === 'edit' ? edit() : generate())} clarify={renderUiText(clarify, lang)} editSummary={editSummary}
         conflict={conflict ? { partNames: conflict.parts.map(part => part.name) } : null}
         onApplyConflict={() => { if (conflict) applyEdit(conflict.result.plan, conflict.result, conflict.startedAt, conflict.objectId); }}
-        onKeepConflict={() => { setConflict(null); setMessage('已保留你的手動調整，未套用這次 AI 修改。'); }}
-        pending={pending ? { explanation: pending.result.design.explanation, assumptions: pending.result.design.model?.assumptions ?? [] } : null}
+        onKeepConflict={() => { setConflict(null); setMessage(ui(l => APP_TEXT[l].notice.keptMine)); }}
+        pending={pending ? {
+          // An explanation written before a language switch keeps its language and gets a note (design 6.2).
+          explanation: pending.lang === lang ? pending.result.design.explanation : `${APP_TEXT[lang].language.explanationNote} ${pending.result.design.explanation}`,
+          assumptions: pending.result.design.model?.assumptions ?? [],
+        } : null}
         onAcceptPending={() => { if (pending) { applyResult(pending.result, pending.startedAt); setPending(null); } }}
-        onCancelPending={() => { setPending(null); setMessage('已取消近似方案，上一個成功模型仍可操作。'); }}
-        service={service ? { configured: service.configured, providerLabel: providerLabel(service.provider), model: service.model, reason: service.reason } : null}
+        onCancelPending={() => { setPending(null); setMessage(ui(l => APP_TEXT[l].notice.cancelledPending)); }}
+        service={service ? { configured: service.configured, providerLabel: providerLabel(service.provider), model: modelName(service.model, lang), reason: service.reason } : null}
         onRecheck={() => void refreshService()} />
     </DockPanel>,
     part: active && panels.open.has('part') && <DockPanel key="part" {...dockProps('part')}>
-      <PartPanel lang={lang} partCount={active.model.parts.length} selectedParts={selectedParts} single={single} explode={explode} transformMode={transformMode} agentActive={agentActive} adjustError={adjustError}
+      <PartPanel lang={lang} partCount={active.model.parts.length} selectedParts={selectedParts} single={single} explode={explode} transformMode={transformMode} agentActive={agentActive} adjustError={renderUiText(adjustError, lang)}
         onUpdate={(id, patch) => updatePart(id, patch)} onTransformMode={update => setTransformMode(update)} onRemove={removeSelected}
         onDeselect={() => { selectInActive([]); setTransformMode(null); }} />
     </DockPanel>,
     objects: active && panels.open.has('objects') && <DockPanel key="objects" {...dockProps('objects')}>
-      <ObjectPanel objects={workspace.objects} activeObjectId={workspace.activeObjectId} disabled={agentActive} error={objectError}
+      <ObjectPanel objects={workspace.objects} activeObjectId={workspace.activeObjectId} disabled={agentActive} error={renderUiText(objectError, lang)}
         onActivate={activateObject} onRename={renameObjectTo} onTransform={moveObject} onRemove={deleteObject} onMaterial={setObjectMaterial} />
     </DockPanel>,
     joints: active && panels.open.has('joints') && <DockPanel key="joints" {...dockProps('joints')}>
-      <JointPanel rows={jointRowList} showJoints={showJoints} mouseJoin={mouseJoin} mouseNotice={mouseNotice} error={jointError} disabled={agentActive}
-        openJointId={cardJointId} onToggleShow={() => setShowJoints(on => !on)} onOpen={id => { setOpenJointId(id); setCardError(''); }}
+      <JointPanel rows={jointRowList} showJoints={showJoints} mouseJoin={mouseJoin} mouseNotice={mouseNotice} error={renderUiText(jointError, lang)} disabled={agentActive}
+        openJointId={cardJointId} onToggleShow={() => setShowJoints(on => !on)} onOpen={id => { setOpenJointId(id); setCardError(null); }}
         onStart={startMouseJoin} onConfirmJoin={confirmMouseJoin} onNextPair={() => stepMouseJoin({ type: 'next-pair' })} onCancelJoin={() => stepMouseJoin({ type: 'cancel' })}>
-        {cardModel && cardJointId && <JointCard model={cardModel} disabled={agentActive || mouseJoin.step !== 'off'} askDisabled={agentActive || Boolean(busy)} error={cardError} preview={previewState}
+        {cardModel && cardJointId && <JointCard model={cardModel} disabled={agentActive || mouseJoin.step !== 'off'} askDisabled={agentActive || Boolean(busy)} error={renderUiText(cardError, lang)} preview={previewState}
             onNeeds={change => changeJoint(cardJointId, (ws, joint) => onNeeds(ws, joint, change, printer), JOINT_NOTICES.method)}
             onMethod={kind => changeJoint(cardJointId, (ws, joint) => onMethod(joint, kind, recommendJoint(ws, cardJointId, printer)), JOINT_NOTICES.method)}
             onParam={param => changeJoint(cardJointId, (_ws, joint) => onParam(joint, param), JOINT_NOTICES.method)}
@@ -1050,14 +1092,14 @@ export default function App() {
             onPreview={target => void togglePrintPreview(target)}
             onAskAgent={() => { stepMouseJoin({ type: 'cancel' }); void agent.run(cardModel.actions.askAgent); }}
             onRemove={() => removeJointById(cardJointId)}
-            onClose={() => { setOpenJointId(null); setCardError(''); }} />}
+            onClose={() => { setOpenJointId(null); setCardError(null); }} />}
       </JointPanel>
     </DockPanel>,
     printer: active && panels.open.has('printer') && <DockPanel key="printer" ownHeading={false} {...dockProps('printer')}>
       <PrinterPanel profile={printer} onChange={changePrinter} />
     </DockPanel>,
     details: panels.open.has('details') && <DockPanel key="details" {...dockProps('details')}>
-      <DetailsPanel lang={lang} model={active?.model ?? null} sourceLabel={sourceLabel} providerModel={active?.providerModel ?? ''} timing={timing} />
+      <DetailsPanel lang={lang} model={active?.model ?? null} sourceLabel={sourceLabel} providerModel={modelName(active?.providerModel ?? '', lang)} timing={timing} />
     </DockPanel>,
     // The fit session stays mounted while the panel is closed: it carries the wearing, which must not stop when the panel is dismissed.
     fit: tryingOn && <DockPanel key="fit" keepMounted open={panels.open.has('fit')} {...dockProps('fit')}>
@@ -1070,14 +1112,14 @@ export default function App() {
 
   return <div className="workbench" data-layout={narrow ? 'narrow' : 'wide'} data-tray={active ? 'true' : 'false'} data-focus={focusOn ? 'true' : 'false'}>
     <div className={`viewport ${contrast ? 'high-contrast' : ''}`} data-testid="viewport">
-      <video ref={videoRef} muted playsInline autoPlay className={`camera-video ${camera === 'on' && !cameraHidden ? 'visible' : ''} ${mirrored ? 'mirrored' : ''}`} data-mirrored={mirrored} data-image-hidden={cameraHidden} aria-label="即時攝影機背景" />
+      <video ref={videoRef} muted playsInline autoPlay className={`camera-video ${camera === 'on' && !cameraHidden ? 'visible' : ''} ${mirrored ? 'mirrored' : ''}`} data-mirrored={mirrored} data-image-hidden={cameraHidden} aria-label={APP_TEXT[lang].videoLabel} />
       <div className="viewport-shade" />
-      <SceneViewport ref={sceneRef} objects={workspace.objects} activeObjectId={workspace.activeObjectId} selectedIds={selected} transformMode={agentActive || mouseJoin.step !== 'off' ? null : transformMode} explode={explode}
+      <SceneViewport ref={sceneRef} labels={sceneLabels(lang)} objects={workspace.objects} activeObjectId={workspace.activeObjectId} selectedIds={selected} transformMode={agentActive || mouseJoin.step !== 'off' ? null : transformMode} explode={explode}
             joints={workspace.joints} marks={marks} showJoints={showJoints} joinPreview={joinPreview} printPreview={printPreviewProp}
             bodyView={tryOnActive ? bodyView : undefined} framingArea={framingArea}
             onPick={pick} onTransform={onTransform} onObjectMove={onObjectMove} workspace={workspace} onAssemble={onAssemble}
-            onError={message => {
-              setRenderError(message); setMessage('3D 顯示未完成，已保留上一個成功模型。');
+            onError={failure => {
+              setRenderError(ui(l => sceneFailureText(failure, l))); setMessage(ui(l => APP_TEXT[l].notice.renderFailed));
               // Fall back to the last workspace that rendered (an empty one if nothing did yet).
               const fallback = lastRendered.current ?? (store.current().objects.length ? emptyWorkspace() : null);
               if (fallback && fallback !== store.current()) store.dispatch({ type: 'replace', next: fallback });
@@ -1089,7 +1131,7 @@ export default function App() {
             lastRendered.current = now;
             const timed = timingRef.current;
             if (timed && timed.objectId === item.id) { setTiming(performance.now() - timed.startedAt); timingRef.current = null; }
-            if (first) setMessage(item.source === 'demo' ? '示範模型已就緒。可拖曳旋轉、滾輪縮放，點擊零件即可選取。' : '3D 草案已建立。請旋轉檢查主要結構與分件，點擊零件即可選取。');
+            if (first) setMessage(ui(l => item.source === 'demo' ? APP_TEXT[l].notice.demoReady : APP_TEXT[l].notice.draftReady));
           }} />
       {tryOnActive && <CardGuide bodyFit={bodyFit} />}
       {tryOnActive && <AdjustBadge ref={adjustBadge} />}
@@ -1100,7 +1142,7 @@ export default function App() {
     <Hud lang={lang}
       caption={active ? <ObjectCaption lang={lang} sourceLabel={sourceLabel} name={active.model.name} partCount={active.model.parts.length} selectedParts={selectedParts} objectCount={workspace.objects.length}
         tone={moments.tone === 'arrival' ? <ArrivalTag lang={lang} /> : null} /> : null}
-      toggles={toggles} onToggle={togglePanel} languageSlot={<LanguageSwitch disabled={false} disabledReason="" />}
+      toggles={toggles} onToggle={togglePanel} languageSlot={<LanguageSwitch disabled={Boolean(busy) || agentActive} disabledReason={APP_TEXT[lang].language.disabledReason} />}
       camera={camera} onCamera={() => camera === 'off' ? void startCamera() : stopCamera()}
       tryOn={{ label: FIT_UI[lang].panel.toggle, pressed: tryingOn, disabled: (camera === 'starting' && !tryingOn) || agentActive, onToggle: toggleTryOn }}
       handsOn={handsOn} onHands={() => setHandsOn(on => !on)} focus={{ pressed: focusOn, onToggle: () => setFocusOn(on => !on) }} cameraHidden={cameraHidden} onHideVideo={() => setCameraHidden(hidden => !hidden)}
@@ -1118,8 +1160,8 @@ export default function App() {
         {DOCK_ORDER.map(id => panelContent[id] || null)}
       </aside>
     </div>
-    <StatusBar lang={lang} message={message} busy={busy} elapsed={elapsed} onCancelRequest={() => { invalidateRequest(); setMessage('已取消等待，目前模型仍可操作。'); }}
-      hand={handLine} tryOn={tryOnLine} cameraError={cameraError} renderError={renderError} tone={tone} cameraErrorTone={cameraError ? <CameraErrorLine lang={lang} /> : null} />
+    <StatusBar lang={lang} message={renderUiText(message, lang)} busy={busy} elapsed={elapsed} onCancelRequest={() => { invalidateRequest(); setMessage(ui(l => APP_TEXT[l].notice.waitCancelled)); }}
+      hand={handLine} tryOn={tryOnLine} cameraError={renderUiText(cameraError, lang)} renderError={renderUiText(renderError, lang)} tone={tone} cameraErrorTone={cameraError ? <CameraErrorLine lang={lang} /> : null} />
     <Critter state={critter} />
     {active && !focusOn && <PartList lang={lang} parts={active.model.parts} selectedIds={selected} agentActive={agentActive} onPick={(partId, additive) => pick(active.id, partId, additive)} />}
     {handControlOn && handDebug && panels.open.has('hand-debug') && <DockPanel floating ownHeading={false} {...dockProps('hand-debug')}>

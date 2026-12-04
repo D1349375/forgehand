@@ -134,7 +134,7 @@ export async function createCodexProvider(options: CodexOptions = {}): Promise<M
   const executable = options.executable || (process.platform === 'win32' ? 'codex.exe' : 'codex');
   const runner = options.runner ?? runCommand;
   const available = await inspectCodex({ ...options, executable, runner });
-  let model = options.model?.trim() || 'CLI default';
+  let model = options.model?.trim() || 'cli-default';
   const run = async <T>(task: ModelTask<T>, signal: AbortSignal): Promise<T> => {
       if (!available.installed) throw new GenerationError('CLI_UNAVAILABLE', { key: 'CODEX_NOT_FOUND' }, 503);
       if (!available.loggedIn) throw new GenerationError('CLI_NOT_LOGGED_IN', { key: 'CODEX_NOT_LOGGED_IN' }, 503);

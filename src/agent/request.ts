@@ -2,6 +2,8 @@ import type { AgentTurn, DetailMode } from '../../shared/agent';
 import type { BodySnapshot } from '../../shared/body';
 import type { PrinterProfile } from '../../shared/printer';
 import type { Workspace } from '../../shared/workspace';
+import type { Lang } from '../../shared/i18n/lang';
+import { AGENT_UI } from '../i18n/agent';
 
 /** The workbench state a run starts from. */
 export interface RunSnapshot {
@@ -40,10 +42,10 @@ export function buildAgentRequest(instruction: string, snapshot: RunSnapshot, tu
 /**
  * The message for a response that is not an event stream (a 400 or 429 JSON
  * body from the server). Only a string `error.message` is shown; anything else
- * becomes a fixed Traditional Chinese message.
+ * becomes a fixed message in `lang`.
  */
-export function errorMessageFromBody(body: unknown, status: number): string {
+export function errorMessageFromBody(body: unknown, status: number, lang: Lang): string {
   const message = (body as { error?: { message?: unknown } } | null)?.error?.message;
   if (typeof message === 'string' && message.trim()) return message;
-  return status === 429 ? '目前已有多個請求，請稍後重試。' : '代理服務未完成，請重試。';
+  return status === 429 ? AGENT_UI[lang].busy : AGENT_UI[lang].serviceIncomplete;
 }

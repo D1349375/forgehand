@@ -236,7 +236,7 @@ async function createIsolatedProvider(options: CodexAppServerOptions, disabledMc
   let rpc: StdioRpc | undefined;
   let cleanupSafe = true;
   let disposed: Promise<void> | null = null;
-  let model = options.model?.trim() || 'CLI default';
+  let model = options.model?.trim() || 'cli-default';
   let inFlight = 0;
   const states = new Map<string, TurnState>();
   const dispose = (): Promise<void> => disposed ??= (async () => {

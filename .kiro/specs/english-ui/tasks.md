@@ -19,7 +19,7 @@ Kiro's native checklist, so the IDE shows **Start task** on each task. Each item
   - _Requirements: R2–R9, R19, R23, R25, R44, R48, R59_
 - [x] 3. Shared and server strings
   - Full instructions: the "Task 3" section below.
-- [ ] 4. Workbench strings and switch behaviour
+- [x] 4. Workbench strings and switch behaviour
   - Full instructions: the "Task 4" section below.
 - [ ] 5. Hands, joints, printer settings and the export kit
   - Full instructions: the "Task 5" section below.
@@ -187,7 +187,7 @@ Every string in `shared/` and `server/` moves into tables with English next to i
 
 ## Task 4 — Workbench strings and switch behaviour
 
-`[ ]` · P0 · Requirements: R10, R11, R15–R17, R27 (browser), R38, R39, R40 (join cue), R46 (browser), R60, N3
+`[x]` · P0 · Requirements: R10, R11, R15–R17, R27 (browser), R38, R39, R40 (join cue), R46 (browser), R60, N3
 
 The main screen in both languages: `App.tsx`, the agent panel, the 3D view, the objects panel, and everything `workbench-ui` added there. Notices become descriptors so they re-render on a switch; server texts and the agent log are cleared on a switch; the switch is disabled while a request runs.
 

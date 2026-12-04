@@ -20,6 +20,7 @@ import { planSceneSync, type SceneSyncPlan } from './scene-sync';
 import { applyPartStyle, hologramPart } from './style';
 import { pixelRatioCap, pixelRatioFor } from './pixel-ratio';
 import { coversCanvas, rectOf, toCanvasArea, viewOffsetFor } from '../workbench/zones';
+import type { SceneFailure, SceneLabels } from '../i18n/scene';
 
 export type TransformMode = 'translate' | 'rotate' | null;
 export interface Vector { x: number; y: number; z: number }
@@ -76,7 +77,10 @@ interface Props {
   workspace?: Workspace;
   /** Two fists released an assemble: one join or the moves of both objects, to commit as one undo step. Returns whether it was applied; when not, the roots go back. */
   onAssemble?: (result: AssembleResult) => boolean;
-  onError?: (message: string) => void;
+  /** A render failure; `App` turns it into text in the current language (english-ui R16). */
+  onError?: (failure: SceneFailure) => void;
+  /** The canvas name and the join cue, in the current language (english-ui R16, R40). */
+  labels: SceneLabels;
   onReady?: (info: { objects: number; parts: number; renderMs: number }) => void;
   /** The workspace's joints; only written to data attributes here (the drawings come from `marks`). */
   joints?: readonly Joint[];
@@ -247,8 +251,8 @@ function hitsAt(current: View, point: Point): SurfaceHit[] {
   return hits;
 }
 
-/** The 可以接合 cue of a join preview: a text sprite that is always drawn on top. */
-function createCue(): THREE.Sprite {
+/** The join cue of a join preview: a text sprite that is always drawn on top. The text is in the current language; a long one is set smaller to fit. */
+function createCue(text: string): THREE.Sprite {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 128;
@@ -260,15 +264,19 @@ function createCue(): THREE.Sprite {
     context.lineWidth = 6;
     context.strokeRect(4, 4, 504, 120);
     context.fillStyle = '#f2dcff';
-    context.font = 'bold 68px "Microsoft JhengHei", "Noto Sans TC", "PingFang TC", sans-serif';
     context.textAlign = 'center';
     context.textBaseline = 'middle';
-    context.fillText('可以接合', 256, 68);
+    let size = 68;
+    const fontOf = (px: number) => `bold ${px}px "Microsoft JhengHei", "Noto Sans TC", "PingFang TC", sans-serif`;
+    context.font = fontOf(size);
+    while (size > 36 && context.measureText(text).width > 460) { size -= 4; context.font = fontOf(size); }
+    context.fillText(text, 256, 68);
   }
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false, depthWrite: false }));
   sprite.name = 'join-cue';
+  sprite.userData.cueText = text;
   sprite.renderOrder = 10;
   sprite.raycast = () => {};
   return sprite;
@@ -624,7 +632,10 @@ export const SceneViewport = forwardRef<SceneHandle, Props>(function SceneViewpo
     const ready = preview?.ready ?? current.handJoin !== null;
     const label = preview ? (preview.ready ? preview.label : null) : (current.handJoin?.label ?? null);
     if (label && current.entries.size > 0) {
-      const cue = current.cue ?? (current.cue = createCue());
+      const joinText = callbacks.current.labels.joinCue;
+      // A cue drawn in the other language is drawn again (english-ui R40).
+      if (current.cue && current.cue.userData.cueText !== joinText) { disposeCue(current.cue); current.cue = null; }
+      const cue = current.cue ?? (current.cue = createCue(joinText));
       const { radius } = objectsBounds([...current.entries.values()].map(entry => entry.root));
       cue.position.set(label.x, label.y, label.z);
       cue.scale.set(radius * 0.9, radius * 0.225, 1);
@@ -697,7 +708,7 @@ export const SceneViewport = forwardRef<SceneHandle, Props>(function SceneViewpo
       failed = true;
       for (const entry of fresh.values()) disposeObject(entry.root);
       fresh.clear();
-      callbacks.current.onError?.(`無法建立這份 3D 模型，請調整描述後重試。${current.entries.size ? '上一個成功模型仍保留。' : '目前沒有可展示的模型。'}`);
+      callbacks.current.onError?.({ kind: 'build', kept: current.entries.size > 0 });
     }
     // A running hand grab survives only a sync that changes nothing but the active id, to its own object (requirement 39).
     if (current.grab) {
@@ -771,14 +782,14 @@ export const SceneViewport = forwardRef<SceneHandle, Props>(function SceneViewpo
     try {
       renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'high-performance' });
     } catch {
-      callbacks.current.onError?.('此瀏覽器無法啟用 3D 顯示。請使用支援 WebGL 2 的最新版瀏覽器並開啟硬體加速。');
+      callbacks.current.onError?.({ kind: 'no-webgl' });
       return;
     }
     renderer.setClearColor(0x000000, 0);
     // The canvas fills the window, so its pixel ratio is capped (decision 14); `?pixel-ratio=<0.5..2>` overrides the cap.
     renderer.setPixelRatio(pixelRatioFor(window.devicePixelRatio, pixelRatioCap(window.location.search)));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.domElement.setAttribute('aria-label', '3D 概念模型，可拖曳旋轉、滾輪縮放，點擊零件即可選取');
+    renderer.domElement.setAttribute('aria-label', callbacks.current.labels.canvas);
     renderer.domElement.setAttribute('role', 'img');
     renderer.domElement.dataset.testid = 'scene-canvas';
     renderer.domElement.dataset.selectedIds = '';
@@ -861,7 +872,7 @@ export const SceneViewport = forwardRef<SceneHandle, Props>(function SceneViewpo
     observer.observe(host);
     const lost = (event: Event) => {
       event.preventDefault();
-      callbacks.current.onError?.('3D 顯示暫時中斷。請重新整理頁面以恢復；可先保留目前的文字描述。');
+      callbacks.current.onError?.({ kind: 'lost' });
     };
     renderer.domElement.addEventListener('webglcontextlost', lost);
     const keyboard = (event: KeyboardEvent) => {
@@ -994,7 +1005,9 @@ export const SceneViewport = forwardRef<SceneHandle, Props>(function SceneViewpo
   useEffect(() => { syncSelection(); }, [selectedIds.join(','), transformMode, explode > 0]);
   useEffect(() => { writeJointAttributes(); }, [props.joints]);
   useEffect(() => { syncMarks(); }, [props.marks, props.showJoints, props.joinPreview]);
-  useEffect(() => { applyJoinPreview(); }, [props.joinPreview]);
+  useEffect(() => { applyJoinPreview(); }, [props.joinPreview, props.labels.joinCue]);
+  // The canvas name follows the language too (english-ui R16).
+  useEffect(() => { view.current?.renderer.domElement.setAttribute('aria-label', props.labels.canvas); }, [props.labels.canvas]);
   useEffect(() => { applyPrintPreview(); }, [props.printPreview]);
 
   return <div ref={container} data-testid="scene-viewport" style={{ position: 'absolute', inset: 0 }} />;
