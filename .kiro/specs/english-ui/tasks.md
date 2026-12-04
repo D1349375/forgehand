@@ -21,7 +21,7 @@ Kiro's native checklist, so the IDE shows **Start task** on each task. Each item
   - Full instructions: the "Task 3" section below.
 - [x] 4. Workbench strings and switch behaviour
   - Full instructions: the "Task 4" section below.
-- [ ] 5. Hands, joints, printer settings and the export kit
+- [x] 5. Hands, joints, printer settings and the export kit
   - Full instructions: the "Task 5" section below.
 - [ ] 6. Turn English on: content language, English e2e and READMEs
   - Full instructions: the "Task 6" section below.
@@ -230,7 +230,7 @@ The main screen in both languages: `App.tsx`, the agent panel, the 3D view, the 
 
 ## Task 5 — Hands, joints, printer settings and the export kit
 
-`[~]` part 1 (hands), part 2 (joints, printer settings) and part 3 (export kit) done · P0 · Requirements: R12, R13 (browser part), R14, R28–R31, R40 (badges), R57, N3
+`[x]` · P0 · Requirements: R12, R13 (browser part), R14, R28–R31, R40 (badges), R57, N3
 
 The feature panels and the kit files in both languages: the hand status line, badges and debug line; the joints panel, the joint card and the printer settings; the export dialog and the BOM, assembly sheet and 3MF; and whatever `body-fit` and `design-fidelity` added to these areas.
 
