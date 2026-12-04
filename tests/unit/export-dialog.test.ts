@@ -54,39 +54,39 @@ describe('dialog model', () => {
   });
   it('treats a change of selection, explode or activation as the same snapshot', () => {
     const ws = demoPairWithScrew();
-    const key = snapshotKey(ws, WHOLE, PROFILE);
+    const key = snapshotKey(ws, WHOLE, PROFILE, 'zh-TW');
     const changed: Workspace[] = [
       selectParts(ws, 'demo-a', ['housing']),
       setExplode(ws, 0.6),
       setActiveObject(ws, 'demo-b'),
     ];
-    for (const next of changed) expect(sameSnapshot(key, snapshotKey(next, WHOLE, PROFILE))).toBe(true);
+    for (const next of changed) expect(sameSnapshot(key, snapshotKey(next, WHOLE, PROFILE, 'zh-TW'))).toBe(true);
     // A profile with the same values is the same snapshot.
-    expect(sameSnapshot(key, snapshotKey(ws, WHOLE, { ...PROFILE }))).toBe(true);
+    expect(sameSnapshot(key, snapshotKey(ws, WHOLE, { ...PROFILE }, 'zh-TW'))).toBe(true);
   });
   it('treats a model change, a joint change, a profile change and a scope change as a new snapshot', () => {
     const ws = demoPairWithScrew();
-    const key = snapshotKey(ws, WHOLE, PROFILE);
+    const key = snapshotKey(ws, WHOLE, PROFILE, 'zh-TW');
     const renamed: ModelSpec = { ...ws.objects[0]!.model, name: '改了名稱' };
-    expect(sameSnapshot(key, snapshotKey(replaceModel(ws, 'demo-a', renamed), WHOLE, PROFILE))).toBe(false);
-    expect(sameSnapshot(key, snapshotKey({ ...ws, joints: ws.joints.map(joint => ({ ...joint, confirmed: !joint.confirmed })) }, WHOLE, PROFILE))).toBe(false);
-    expect(sameSnapshot(key, snapshotKey({ ...ws, joints: [] }, WHOLE, PROFILE))).toBe(false);
-    expect(sameSnapshot(key, snapshotKey(ws, WHOLE, { ...PROFILE, slidingFit: PROFILE.slidingFit + 0.05 }))).toBe(false);
-    expect(sameSnapshot(key, snapshotKey(ws, { scope: 'assembly', objectId: 'demo-a' }, PROFILE))).toBe(false);
+    expect(sameSnapshot(key, snapshotKey(replaceModel(ws, 'demo-a', renamed), WHOLE, PROFILE, 'zh-TW'))).toBe(false);
+    expect(sameSnapshot(key, snapshotKey({ ...ws, joints: ws.joints.map(joint => ({ ...joint, confirmed: !joint.confirmed })) }, WHOLE, PROFILE, 'zh-TW'))).toBe(false);
+    expect(sameSnapshot(key, snapshotKey({ ...ws, joints: [] }, WHOLE, PROFILE, 'zh-TW'))).toBe(false);
+    expect(sameSnapshot(key, snapshotKey(ws, WHOLE, { ...PROFILE, slidingFit: PROFILE.slidingFit + 0.05 }, 'zh-TW'))).toBe(false);
+    expect(sameSnapshot(key, snapshotKey(ws, { scope: 'assembly', objectId: 'demo-a' }, PROFILE, 'zh-TW'))).toBe(false);
   });
   it('resolves the assembly scope against the active object', () => {
     const ws = setActiveObject(twoBoxes(), 'a');
-    const first = snapshotKey(ws, ASSEMBLY, PROFILE);
+    const first = snapshotKey(ws, ASSEMBLY, PROFILE, 'zh-TW');
     expect(first.objects.map(object => object.id)).toEqual(['a']);
     // Another active object is another assembly, so another snapshot.
-    expect(sameSnapshot(first, snapshotKey(setActiveObject(ws, 'b'), ASSEMBLY, PROFILE))).toBe(false);
+    expect(sameSnapshot(first, snapshotKey(setActiveObject(ws, 'b'), ASSEMBLY, PROFILE, 'zh-TW'))).toBe(false);
   });
   it('throws for a workspace or an object that cannot be exported', () => {
-    expect(() => snapshotKey(emptyWorkspace(), WHOLE, PROFILE)).toThrow();
-    expect(() => snapshotKey(twoBoxes(), { scope: 'assembly', objectId: 'missing' }, PROFILE)).toThrow();
+    expect(() => snapshotKey(emptyWorkspace(), WHOLE, PROFILE, 'zh-TW')).toThrow();
+    expect(() => snapshotKey(twoBoxes(), { scope: 'assembly', objectId: 'missing' }, PROFILE, 'zh-TW')).toThrow();
   });
   it('lists the files with sizes and download labels', () => {
-    const rows = fileRows(fakeKit());
+    const rows = fileRows(fakeKit(), 'zh-TW');
     expect(rows).toEqual([
       { path: 'assembly.html', bytes: 2048, label: '下載 assembly.html' },
       { path: 'stl/P01-housing.stl', bytes: 84, label: '下載 stl/P01-housing.stl' },
@@ -95,14 +95,14 @@ describe('dialog model', () => {
     expect(formatKb(84)).toBe('0.1 KB');
   });
   it('counts only errors and warnings in the banner', () => {
-    expect(problemBanner([])).toBeNull();
-    expect(problemBanner([finding('info', 'FUSED'), finding('info', 'BOUGHT')])).toBeNull();
-    expect(problemBanner([finding('error', 'PIECE_FAILED'), finding('warning'), finding('info', 'FUSED')])).toBe('有 2 個問題，仍可繼續匯出。');
+    expect(problemBanner([], 'zh-TW')).toBeNull();
+    expect(problemBanner([finding('info', 'FUSED'), finding('info', 'BOUGHT')], 'zh-TW')).toBeNull();
+    expect(problemBanner([finding('error', 'PIECE_FAILED'), finding('warning'), finding('info', 'FUSED')], 'zh-TW')).toBe('有 2 個問題，仍可繼續匯出。');
   });
   it('writes the summary, also for a kit with nothing to print', () => {
-    expect(summaryLines(fakeKit())).toEqual(['列印件 2 種（共 3 件）、外購件 1 個、加工件 0 個、標準件 4 項、列印總體積 12.3 cm³']);
+    expect(summaryLines(fakeKit(), 'zh-TW')).toEqual(['列印件 2 種（共 3 件）、外購件 1 個、加工件 0 個、標準件 4 項、列印總體積 12.3 cm³']);
     const none = fakeKit({ summary: { pieces: 0, copies: 0, bought: 2, machined: 1, standard: 0, totalVolumeMm3: 0 } });
-    expect(summaryLines(none)).toEqual(['沒有需要列印的零件。', '外購件 2 個、加工件 1 個、標準件 0 項']);
+    expect(summaryLines(none, 'zh-TW')).toEqual(['沒有需要列印的零件。', '外購件 2 個、加工件 1 個、標準件 0 項']);
   });
 });
 /** The world box of an object as the layout draws it: part positions of the layout, root matrix of the layout. */

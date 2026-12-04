@@ -1,4 +1,5 @@
-import { planJoin, worldFace, type JoinPlan } from '../../shared/contact';
+import { joinMessage, planJoin, worldFace, type JoinPlan } from '../../shared/contact';
+import type { Lang } from '../../shared/i18n/lang';
 import { faceShape, type FaceId } from '../../shared/joint';
 import { findObject, setTransform, type ObjectTransform, type Workspace } from '../../shared/workspace';
 import { JOINT_NOTICES } from './labels';
@@ -60,7 +61,7 @@ export function hasContactFace(ws: Workspace, ref: PartRef): boolean {
 }
 
 /** The next state and, when the click needs an explanation, a notice. The same state object is returned when nothing changes. */
-export function mouseJoinStep(state: MouseJoinState, event: MouseJoinEvent, ws: Workspace): { state: MouseJoinState; notice: string | null } {
+export function mouseJoinStep(state: MouseJoinState, event: MouseJoinEvent, ws: Workspace, lang: Lang): { state: MouseJoinState; notice: string | null } {
   const same = { state, notice: null };
   switch (event.type) {
     case 'start': return { state: { step: 'first' }, notice: null };
@@ -82,14 +83,14 @@ export function mouseJoinStep(state: MouseJoinState, event: MouseJoinEvent, ws: 
       const ref: PartRef = { objectId, partId };
       if (!findPart(ws, ref)) return same;
       if (state.step === 'first') {
-        if (!hasContactFace(ws, ref)) return { state, notice: JOINT_NOTICES.noFaceOnPart };
+        if (!hasContactFace(ws, ref)) return { state, notice: JOINT_NOTICES.noFaceOnPart(lang) };
         return { state: { step: 'second', a: ref }, notice: null };
       }
       // `second` and `preview`: the clicked part is side b; side a stays.
       const a = state.a;
       const planned = planJoin(ws, a, ref);
-      if (!planned.ok) return { state: { step: 'second', a }, notice: planned.message };
-      if (!previewPoses(ws, planned)) return { state: { step: 'second', a }, notice: JOINT_NOTICES.rejected };
+      if (!planned.ok) return { state: { step: 'second', a }, notice: joinMessage(planned.code, lang) };
+      if (!previewPoses(ws, planned)) return { state: { step: 'second', a }, notice: JOINT_NOTICES.rejected(lang) };
       return { state: { step: 'preview', a, b: ref, pairIndex: 0, plan: planned }, notice: null };
     }
   }

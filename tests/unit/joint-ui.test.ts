@@ -20,7 +20,7 @@ import {
 const PROFILE = DEFAULT_PRINTER_PROFILE;
 const vec = (x: number, y: number, z: number) => ({ x, y, z });
 const kitOf = (ws: Workspace) => buildKit(ws, PROFILE);
-const cardOf = (ws: Workspace, id = 'joint-1') => jointCardModel(ws, id, kitOf(ws), recommendJoint(ws, id, PROFILE))!;
+const cardOf = (ws: Workspace, id = 'joint-1') => jointCardModel(ws, id, kitOf(ws), recommendJoint(ws, id, PROFILE), 'zh-TW')!;
 const screws = (count = 2): JointMethod => ({ kind: 'screw-insert', size: 'M3', count, insertSide: 'a' });
 
 /** Two thin plates, 1 mm thick, one on top of the other: two facing pairs (top/bottom and bottom/top, 2 mm inside). */
@@ -43,12 +43,12 @@ function boxAndSphere(): Workspace {
 
 describe('mouseJoinStep', () => {
   const off: MouseJoinState = { step: 'off' };
-  const start = (ws: Workspace) => mouseJoinStep(off, { type: 'start' }, ws).state;
+  const start = (ws: Workspace) => mouseJoinStep(off, { type: 'start' }, ws, 'zh-TW').state;
 
   it('starts at the first step and ignores picks while off', () => {
     const ws = twoBoxes();
     expect(start(ws)).toEqual({ step: 'first' });
-    const result = mouseJoinStep(off, { type: 'pick', objectId: 'a', partId: 'body' }, ws);
+    const result = mouseJoinStep(off, { type: 'pick', objectId: 'a', partId: 'body' }, ws, 'zh-TW');
     expect(result.state).toBe(off);
     expect(result.notice).toBeNull();
   });
@@ -56,20 +56,20 @@ describe('mouseJoinStep', () => {
   it('first pick: a part with a flat face moves on, a sphere gives the notice, empty space and unknown parts change nothing', () => {
     const ws = boxAndSphere();
     const first = start(ws);
-    expect(mouseJoinStep(first, { type: 'pick', objectId: 'a', partId: 'body' }, ws).state).toEqual({ step: 'second', a: { objectId: 'a', partId: 'body' } });
-    const ball = mouseJoinStep(first, { type: 'pick', objectId: 's', partId: 'ball' }, ws);
+    expect(mouseJoinStep(first, { type: 'pick', objectId: 'a', partId: 'body' }, ws, 'zh-TW').state).toEqual({ step: 'second', a: { objectId: 'a', partId: 'body' } });
+    const ball = mouseJoinStep(first, { type: 'pick', objectId: 's', partId: 'ball' }, ws, 'zh-TW');
     expect(ball.state).toBe(first);
     expect(ball.notice).toBe('這個零件沒有平面可以接合。');
-    expect(mouseJoinStep(first, { type: 'pick', objectId: null, partId: null }, ws).state).toBe(first);
-    expect(mouseJoinStep(first, { type: 'pick', objectId: 'a', partId: 'missing' }, ws).state).toBe(first);
+    expect(mouseJoinStep(first, { type: 'pick', objectId: null, partId: null }, ws, 'zh-TW').state).toBe(first);
+    expect(mouseJoinStep(first, { type: 'pick', objectId: 'a', partId: 'missing' }, ws, 'zh-TW').state).toBe(first);
     expect(hasContactFace(ws, { objectId: 's', partId: 'ball' })).toBe(false);
     expect(hasContactFace(ws, { objectId: 'a', partId: 'body' })).toBe(true);
   });
 
   it('second pick of a facing part gives a preview with the best pair of the two parts', () => {
     const ws = demoPair();
-    const second = mouseJoinStep(start(ws), { type: 'pick', objectId: 'demo-a', partId: 'battery' }, ws).state;
-    const result = mouseJoinStep(second, { type: 'pick', objectId: 'demo-b', partId: 'housing' }, ws);
+    const second = mouseJoinStep(start(ws), { type: 'pick', objectId: 'demo-a', partId: 'battery' }, ws, 'zh-TW').state;
+    const result = mouseJoinStep(second, { type: 'pick', objectId: 'demo-b', partId: 'housing' }, ws, 'zh-TW');
     expect(result.notice).toBeNull();
     expect(result.state.step).toBe('preview');
     if (result.state.step !== 'preview') throw new Error('not a preview');
@@ -82,20 +82,20 @@ describe('mouseJoinStep', () => {
 
   it('a failed plan stays in the second step with the plan message', () => {
     const ws = boxAndSphere();
-    const second = mouseJoinStep(start(ws), { type: 'pick', objectId: 'a', partId: 'body' }, ws).state;
-    const ball = mouseJoinStep(second, { type: 'pick', objectId: 's', partId: 'ball' }, ws);
+    const second = mouseJoinStep(start(ws), { type: 'pick', objectId: 'a', partId: 'body' }, ws, 'zh-TW').state;
+    const ball = mouseJoinStep(second, { type: 'pick', objectId: 's', partId: 'ball' }, ws, 'zh-TW');
     expect(ball.state).toEqual({ step: 'second', a: { objectId: 'a', partId: 'body' } });
     expect(ball.notice).toBe('這兩個零件沒有可以接合的平面。');
     // The same part twice has no facing pair either.
-    const same = mouseJoinStep(second, { type: 'pick', objectId: 'a', partId: 'body' }, ws);
+    const same = mouseJoinStep(second, { type: 'pick', objectId: 'a', partId: 'body' }, ws, 'zh-TW');
     expect(same.state.step).toBe('second');
     expect(same.notice).toBe('這兩個零件沒有可以接合的平面。');
   });
 
   it('parts of objects that already touch need no move; a gap gives an aligned move', () => {
     const ws = twoBoxes();
-    const second = mouseJoinStep(start(ws), { type: 'pick', objectId: 'a', partId: 'body' }, ws).state;
-    const result = mouseJoinStep(second, { type: 'pick', objectId: 'b', partId: 'body' }, ws);
+    const second = mouseJoinStep(start(ws), { type: 'pick', objectId: 'a', partId: 'body' }, ws, 'zh-TW').state;
+    const result = mouseJoinStep(second, { type: 'pick', objectId: 'b', partId: 'body' }, ws, 'zh-TW');
     if (result.state.step !== 'preview') throw new Error('not a preview');
     expect(result.state.plan.move).toBeNull();
     expect(previewPoses(ws, result.state.plan)?.transforms).toEqual([]);
@@ -103,16 +103,16 @@ describe('mouseJoinStep', () => {
 
   it('next-pair steps through the ranked pairs and wraps around', () => {
     const ws = plates();
-    const second = mouseJoinStep(start(ws), { type: 'pick', objectId: 'p', partId: 'plate' }, ws).state;
-    const preview = mouseJoinStep(second, { type: 'pick', objectId: 'q', partId: 'plate' }, ws).state;
+    const second = mouseJoinStep(start(ws), { type: 'pick', objectId: 'p', partId: 'plate' }, ws, 'zh-TW').state;
+    const preview = mouseJoinStep(second, { type: 'pick', objectId: 'q', partId: 'plate' }, ws, 'zh-TW').state;
     if (preview.step !== 'preview') throw new Error('not a preview');
     expect(preview.plan.pairs).toHaveLength(2);
     expect(preview.plan.a.face).toBe('+y');
-    const next = mouseJoinStep(preview, { type: 'next-pair' }, ws);
+    const next = mouseJoinStep(preview, { type: 'next-pair' }, ws, 'zh-TW');
     if (next.state.step !== 'preview') throw new Error('not a preview');
     expect(next.state.pairIndex).toBe(1);
     expect(next.state.plan.a.face).toBe('-y');
-    const wrapped = mouseJoinStep(next.state, { type: 'next-pair' }, ws);
+    const wrapped = mouseJoinStep(next.state, { type: 'next-pair' }, ws, 'zh-TW');
     if (wrapped.state.step !== 'preview') throw new Error('not a preview');
     expect(wrapped.state.pairIndex).toBe(0);
     expect(wrapped.state.plan.a.face).toBe('+y');
@@ -121,19 +121,19 @@ describe('mouseJoinStep', () => {
   it('next-pair with one pair, or outside a preview, changes nothing', () => {
     const ws = demoPair();
     const first = start(ws);
-    expect(mouseJoinStep(first, { type: 'next-pair' }, ws).state).toBe(first);
-    const second = mouseJoinStep(first, { type: 'pick', objectId: 'demo-a', partId: 'battery' }, ws).state;
-    const preview = mouseJoinStep(second, { type: 'pick', objectId: 'demo-b', partId: 'housing' }, ws).state;
+    expect(mouseJoinStep(first, { type: 'next-pair' }, ws, 'zh-TW').state).toBe(first);
+    const second = mouseJoinStep(first, { type: 'pick', objectId: 'demo-a', partId: 'battery' }, ws, 'zh-TW').state;
+    const preview = mouseJoinStep(second, { type: 'pick', objectId: 'demo-b', partId: 'housing' }, ws, 'zh-TW').state;
     if (preview.step !== 'preview') throw new Error('not a preview');
     expect(preview.plan.pairs).toHaveLength(1);
-    expect(mouseJoinStep(preview, { type: 'next-pair' }, ws).state).toBe(preview);
+    expect(mouseJoinStep(preview, { type: 'next-pair' }, ws, 'zh-TW').state).toBe(preview);
   });
 
   it('a pick in the preview chooses another part as side b; a failed pick returns to the second step', () => {
     const ws = demoPair();
-    const second = mouseJoinStep(start(ws), { type: 'pick', objectId: 'demo-a', partId: 'battery' }, ws).state;
-    const preview = mouseJoinStep(second, { type: 'pick', objectId: 'demo-b', partId: 'housing' }, ws).state;
-    const again = mouseJoinStep(preview, { type: 'pick', objectId: 'demo-a', partId: 'battery' }, ws);
+    const second = mouseJoinStep(start(ws), { type: 'pick', objectId: 'demo-a', partId: 'battery' }, ws, 'zh-TW').state;
+    const preview = mouseJoinStep(second, { type: 'pick', objectId: 'demo-b', partId: 'housing' }, ws, 'zh-TW').state;
+    const again = mouseJoinStep(preview, { type: 'pick', objectId: 'demo-a', partId: 'battery' }, ws, 'zh-TW');
     expect(again.state.step).toBe('second');
     expect(again.notice).toBe('這兩個零件沒有可以接合的平面。');
   });
@@ -141,20 +141,20 @@ describe('mouseJoinStep', () => {
   it('cancel and workspace-changed put everything away from every step, and do nothing when already off', () => {
     const ws = demoPair();
     const first = start(ws);
-    const second = mouseJoinStep(first, { type: 'pick', objectId: 'demo-a', partId: 'battery' }, ws).state;
-    const preview = mouseJoinStep(second, { type: 'pick', objectId: 'demo-b', partId: 'housing' }, ws).state;
+    const second = mouseJoinStep(first, { type: 'pick', objectId: 'demo-a', partId: 'battery' }, ws, 'zh-TW').state;
+    const preview = mouseJoinStep(second, { type: 'pick', objectId: 'demo-b', partId: 'housing' }, ws, 'zh-TW').state;
     for (const state of [first, second, preview]) {
-      expect(mouseJoinStep(state, { type: 'cancel' }, ws).state).toEqual(off);
-      expect(mouseJoinStep(state, { type: 'workspace-changed' }, ws).state).toEqual(off);
+      expect(mouseJoinStep(state, { type: 'cancel' }, ws, 'zh-TW').state).toEqual(off);
+      expect(mouseJoinStep(state, { type: 'workspace-changed' }, ws, 'zh-TW').state).toEqual(off);
     }
-    expect(mouseJoinStep(off, { type: 'cancel' }, ws).state).toBe(off);
-    expect(mouseJoinStep(off, { type: 'workspace-changed' }, ws).state).toBe(off);
+    expect(mouseJoinStep(off, { type: 'cancel' }, ws, 'zh-TW').state).toBe(off);
+    expect(mouseJoinStep(off, { type: 'workspace-changed' }, ws, 'zh-TW').state).toBe(off);
   });
 
   it('previewPoses moves side b with its whole assembly and puts the label on side a', () => {
     const ws = demoPair();
-    const second = mouseJoinStep(start(ws), { type: 'pick', objectId: 'demo-a', partId: 'battery' }, ws).state;
-    const preview = mouseJoinStep(second, { type: 'pick', objectId: 'demo-b', partId: 'housing' }, ws).state;
+    const second = mouseJoinStep(start(ws), { type: 'pick', objectId: 'demo-a', partId: 'battery' }, ws, 'zh-TW').state;
+    const preview = mouseJoinStep(second, { type: 'pick', objectId: 'demo-b', partId: 'housing' }, ws, 'zh-TW').state;
     if (preview.step !== 'preview') throw new Error('not a preview');
     const poses = previewPoses(ws, preview.plan)!;
     expect(poses.transforms.map(pose => pose.objectId)).toEqual(['demo-b']);
@@ -166,7 +166,7 @@ describe('mouseJoinStep', () => {
 describe('jointRows and jointState', () => {
   it('lists each joint with its two sides, its method and its state', () => {
     const ws = twoBoxes({ joint: true });
-    const [row] = jointRows(ws, kitOf(ws).findings);
+    const [row] = jointRows(ws, kitOf(ws).findings, 'zh-TW');
     expect(row).toMatchObject({
       id: 'joint-1', label: 'Block A・body ↔ Block B・body', methodLabel: '膠合（瞬間膠）', state: 'pending', stateText: '待確認', icon: '○',
     });
@@ -175,11 +175,11 @@ describe('jointRows and jointState', () => {
   it('a confirmed joint is 已確認; any error makes it 有問題, whatever its confirmation', () => {
     const touching = twoBoxes({ joint: true });
     const confirmed = updateJoint(touching, 'joint-1', { confirmed: true });
-    expect(jointRows(confirmed, kitOf(confirmed).findings)[0]).toMatchObject({ state: 'confirmed', stateText: '已確認', icon: '✓' });
+    expect(jointRows(confirmed, kitOf(confirmed).findings, 'zh-TW')[0]).toMatchObject({ state: 'confirmed', stateText: '已確認', icon: '✓' });
     const apart = demoPair({ joint: true, jointOverrides: { confirmed: true } });
     const findings = kitOf(apart).findings;
     expect(findings.get('joint-1')?.some(finding => finding.code === 'APART')).toBe(true);
-    expect(jointRows(apart, findings)[0]).toMatchObject({ state: 'problem', stateText: '有問題', icon: '⚠' });
+    expect(jointRows(apart, findings, 'zh-TW')[0]).toMatchObject({ state: 'problem', stateText: '有問題', icon: '⚠' });
     expect(jointState({ confirmed: false }, undefined)).toBe('pending');
     expect(JOINT_STATE_LABELS.problem.text).toBe('有問題');
   });
@@ -211,7 +211,7 @@ describe('jointCardModel', () => {
 
   it('returns null for a joint that does not exist', () => {
     const ws = twoBoxes();
-    expect(jointCardModel(ws, 'nope', kitOf(ws), [])).toBeNull();
+    expect(jointCardModel(ws, 'nope', kitOf(ws), [], 'zh-TW')).toBeNull();
   });
 
   it('a confirmed joint shows 改用建議 only when the top recommendation is another method', () => {
@@ -238,7 +238,7 @@ describe('jointCardModel', () => {
         fixtureObject('b', boxModel('Cap'), { position: vec(0, 0.025, 0), rotation: vec(0, 0, 0) })].reduce(addObject, emptyWorkspace()),
       fixtureJoint(side('t', 't', '+y'), side('b', 'body', '-y')),
     );
-    const card = jointCardModel(ws, 'joint-1', kitOf(ws), recommendJoint(ws, 'joint-1', PROFILE))!;
+    const card = jointCardModel(ws, 'joint-1', kitOf(ws), recommendJoint(ws, 'joint-1', PROFILE), 'zh-TW')!;
     expect(card.methodKinds.map(kind => [kind.kind, kind.allowed])).toEqual([['screw-insert', false], ['magnet', false], ['pin', false], ['glue', true]]);
   });
 });
@@ -247,7 +247,7 @@ describe('derivedText', () => {
   it('describes screws with inserts with their sizes and printed hole diameters', () => {
     const ws = updateJoint(twoBoxes({ joint: true }), 'joint-1', { method: screws() });
     const joint = ws.joints[0]!;
-    const text = derivedText(joint, kitOf(ws).features.joints.get('joint-1'));
+    const text = derivedText(joint, kitOf(ws).features.joints.get('joint-1'), 'zh-TW');
     // Default profile: insert hole 4.0 + 0.2, counterbore 5.5 + 0.2 + 2 × 0.25.
     expect(text).toMatch(/^M3×\d+ 螺絲 ×2、M3×5\.7 熱壓螺母 ×2、螺母孔 Ø4\.20 mm、沉孔 Ø6\.20 mm/);
   });
@@ -256,12 +256,12 @@ describe('derivedText', () => {
     const base = twoBoxes({ joint: true });
     const text = (method: JointMethod) => {
       const ws = updateJoint(base, 'joint-1', { method });
-      return derivedText(ws.joints[0]!, kitOf(ws).features.joints.get('joint-1'));
+      return derivedText(ws.joints[0]!, kitOf(ws).features.joints.get('joint-1'), 'zh-TW');
     };
     expect(text({ kind: 'magnet', magnet: 'd6x3', count: 2 })).toMatch(/^6×3 mm 磁鐵 ×4、磁鐵孔 Ø6\.\d\d mm$/);
     expect(text({ kind: 'pin', pin: 'd3', count: 1, fit: 'press-both' })).toMatch(/^Ø3×\d+ mm 定位銷 ×1、銷孔 Ø3\.\d\d mm$/);
     expect(text({ kind: 'glue', glue: 'epoxy' })).toMatch(/^AB 膠、接觸面積 \d+ mm²$/);
-    expect(derivedText({ method: { kind: 'glue', glue: 'ca' } }, undefined)).toBe('');
+    expect(derivedText({ method: { kind: 'glue', glue: 'ca' } }, undefined, 'zh-TW')).toBe('');
   });
 });
 
@@ -445,10 +445,10 @@ describe('labels', () => {
     expect(METHOD_LABELS).toEqual({ 'screw-insert': '熱壓螺母＋螺絲', magnet: '磁鐵', pin: '定位銷', glue: '膠合' });
     expect(MATERIAL_OPTIONS.map(option => option.label)).toEqual(['未指定', 'PLA', 'PETG', 'ABS', 'TPU', '尼龍', '樹脂', '鋁', '鋼']);
     expect(MATERIAL_OPTIONS[0]!.value).toBe('');
-    expect(methodSummary({ kind: 'magnet', magnet: 'd6x3', count: 2 })).toBe('磁鐵 6×3 mm ×2');
-    expect(JOINT_NOTICES.joined('甲・外殼', '乙・電池')).toBe('已接合「甲・外殼」與「乙・電池」，請確認固定方式。');
-    expect(JOINT_NOTICES.assemblyMoved(2)).toBe('已調整物件位置（連同接合的 2 個物件），可按「復原」回到上一步。');
-    expect(JOINT_NOTICES.cascade(1)).toBe('已一併移除 1 個接合。');
-    expect(askAgentText('甲', '乙')).toBe('請幫我為接合「甲」↔「乙」選擇固定方式，先問我負重和拆裝需求。');
+    expect(methodSummary({ kind: 'magnet', magnet: 'd6x3', count: 2 }, 'zh-TW')).toBe('磁鐵 6×3 mm ×2');
+    expect(JOINT_NOTICES.joined('甲・外殼', '乙・電池', 'zh-TW')).toBe('已接合「甲・外殼」與「乙・電池」，請確認固定方式。');
+    expect(JOINT_NOTICES.assemblyMoved(2, 'zh-TW')).toBe('已調整物件位置（連同接合的 2 個物件），可按「復原」回到上一步。');
+    expect(JOINT_NOTICES.cascade(1, 'zh-TW')).toBe('已一併移除 1 個接合。');
+    expect(askAgentText('甲', '乙', 'zh-TW')).toBe('請幫我為接合「甲」↔「乙」選擇固定方式，先問我負重和拆裝需求。');
   });
 });

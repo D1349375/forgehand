@@ -1,4 +1,5 @@
 import { strToU8 } from 'fflate';
+import type { Lang } from '../../shared/i18n/lang';
 import { PLATE_GAP_MM, PLATE_ROW_MM } from './constants';
 import { fmtNumber, xmlEscape } from './format';
 import { meshBounds, type MeshData } from './mesh';
@@ -53,7 +54,7 @@ export function layoutPlate(objects: readonly ThreeMfObject[]): PlateItem[] {
 }
 
 /** The 3D/3dmodel.model document. Output is deterministic. */
-export function threeMfModelXml(input: { title: string; objects: readonly ThreeMfObject[] }): string {
+export function threeMfModelXml(input: { title: string; objects: readonly ThreeMfObject[] }, lang: Lang): string {
   const { objects } = input;
   if (objects.length === 0) throw new RangeError('A 3MF file needs at least one object.');
 
@@ -68,7 +69,7 @@ export function threeMfModelXml(input: { title: string; objects: readonly ThreeM
 
   const lines: string[] = [
     '<?xml version="1.0" encoding="UTF-8"?>',
-    '<model unit="millimeter" xml:lang="zh-TW" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">',
+    `<model unit="millimeter" xml:lang="${lang}" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">`,
     `  <metadata name="Title">${xmlEscape(input.title)}</metadata>`,
     '  <metadata name="Application">Forgehand</metadata>',
     '  <resources>',
@@ -113,10 +114,10 @@ const RELATIONSHIPS = '<?xml version="1.0" encoding="UTF-8"?>\n'
   + '</Relationships>';
 
 /** The 3MF package (Core Specification only), deflated, with every entry stamped `mtime`. */
-export function write3mf(input: { title: string; objects: readonly ThreeMfObject[] }, mtime: Date): Uint8Array {
+export function write3mf(input: { title: string; objects: readonly ThreeMfObject[] }, mtime: Date, lang: Lang): Uint8Array {
   return zipEntries([
     { path: '[Content_Types].xml', bytes: strToU8(CONTENT_TYPES) },
     { path: '_rels/.rels', bytes: strToU8(RELATIONSHIPS) },
-    { path: '3D/3dmodel.model', bytes: strToU8(threeMfModelXml(input)) },
+    { path: '3D/3dmodel.model', bytes: strToU8(threeMfModelXml(input, lang)) },
   ], mtime);
 }

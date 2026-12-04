@@ -303,7 +303,7 @@ describe('3MF', () => {
   ];
 
   it('writes the three package entries in order with the exact strings', () => {
-    const files = unzipSync(write3mf({ title: '相機', objects }, MTIME));
+    const files = unzipSync(write3mf({ title: '相機', objects }, MTIME, 'zh-TW'));
     expect(Object.keys(files)).toEqual(['[Content_Types].xml', '_rels/.rels', '3D/3dmodel.model']);
     const types = strFromU8(files['[Content_Types].xml']!);
     expect(types).toContain('<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">');
@@ -318,11 +318,11 @@ describe('3MF', () => {
     expect(xml).toContain('<metadata name="Application">Forgehand</metadata>');
     expect(xml).not.toContain('\r');
     // Every entry is deflated.
-    expect(zipEntryInfo(write3mf({ title: 't', objects }, MTIME)).every((entry) => entry.method === 8)).toBe(true);
+    expect(zipEntryInfo(write3mf({ title: 't', objects }, MTIME, 'zh-TW')).every((entry) => entry.method === 8)).toBe(true);
   });
 
   it('writes one base material per distinct colour and points every object at it', () => {
-    const xml = threeMfModelXml({ title: 't', objects });
+    const xml = threeMfModelXml({ title: 't', objects }, 'zh-TW');
     expect(xml.match(/<base /g)).toHaveLength(2);
     expect(xml).toContain('<basematerials id="1"><base name="#59D9E8" displaycolor="#59D9E8FF"/><base name="#FF0000" displaycolor="#FF0000FF"/></basematerials>');
     expect([...xml.matchAll(/<object id="(\d+)" type="model" name="[^"]*" pid="1" pindex="(\d+)">/g)].map((m) => [m[1], m[2]]))
@@ -330,14 +330,14 @@ describe('3MF', () => {
   });
 
   it('escapes names and drops control characters', () => {
-    const xml = threeMfModelXml({ title: 'a<b>&"c\u0002', objects: [piece('P01', box(1, 1, 1), { name: 'x<&"\'\u0001y' })] });
+    const xml = threeMfModelXml({ title: 'a<b>&"c\u0002', objects: [piece('P01', box(1, 1, 1), { name: 'x<&"\'\u0001y' })] }, 'zh-TW');
     expect(xml).toContain('name="P01 x&lt;&amp;&quot;&apos;y"');
     expect(xml).toContain('<metadata name="Title">a&lt;b&gt;&amp;&quot;c</metadata>');
     expect(xml).not.toMatch(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/);
   });
 
   it('keeps every triangle index inside its mesh and every item on an existing object', () => {
-    const xml = threeMfModelXml({ title: 't', objects });
+    const xml = threeMfModelXml({ title: 't', objects }, 'zh-TW');
     const ids = new Set<string>();
     for (const match of xml.matchAll(/<object id="(\d+)"[^>]*>\s*<mesh>(.*?)<\/mesh>/gs)) {
       expect(ids.has(match[1]!)).toBe(false);
@@ -354,16 +354,16 @@ describe('3MF', () => {
   });
 
   it('writes one build item per copy, in piece order, with a flat transform', () => {
-    const xml = threeMfModelXml({ title: 't', objects });
+    const xml = threeMfModelXml({ title: 't', objects }, 'zh-TW');
     const items = [...xml.matchAll(/<item objectid="(\d+)" transform="1 0 0 0 1 0 0 0 1 (-?[\d.]+) (-?[\d.]+) 0"\/>/g)];
     expect(items.map((m) => m[1])).toEqual(['2', '3', '3', '3', '4']);
     expect(xml.match(/<item /g)).toHaveLength(5);
   });
 
   it('is deterministic and refuses an empty or malformed input', () => {
-    expect(Array.from(write3mf({ title: 't', objects }, MTIME))).toEqual(Array.from(write3mf({ title: 't', objects }, MTIME)));
-    expect(() => threeMfModelXml({ title: 't', objects: [] })).toThrow();
-    expect(() => threeMfModelXml({ title: 't', objects: [piece('P01', box(1, 1, 1), { color: 'red' })] })).toThrow();
+    expect(Array.from(write3mf({ title: 't', objects }, MTIME, 'zh-TW'))).toEqual(Array.from(write3mf({ title: 't', objects }, MTIME, 'zh-TW')));
+    expect(() => threeMfModelXml({ title: 't', objects: [] }, 'zh-TW')).toThrow();
+    expect(() => threeMfModelXml({ title: 't', objects: [piece('P01', box(1, 1, 1), { color: 'red' })] }, 'zh-TW')).toThrow();
     expect(() => layoutPlate([piece('P01', box(1, 1, 1), { copies: 0 })])).toThrow();
     expect(() => layoutPlate([piece('P01', box(1, 1, 1), { copies: 1.5 })])).toThrow();
   });
@@ -406,7 +406,7 @@ describe('plate layout', () => {
   it('offsets the item so an off-centre mesh still lands on its footprint', () => {
     const shifted = box(10, 10, 10);
     const moved: MeshData = { positions: shifted.positions.map((v, i) => (i % 3 === 0 ? v + 100 : v)), indices: shifted.indices };
-    const xml = threeMfModelXml({ title: 't', objects: [piece('P01', moved)] });
+    const xml = threeMfModelXml({ title: 't', objects: [piece('P01', moved)] }, 'zh-TW');
     // Footprint x 0..10 has its centre at 5 and the mesh centre is at 105, so the item moves by −100; y is already centred.
     expect(xml).toContain('transform="1 0 0 0 1 0 0 0 1 -100 0 0"');
   });

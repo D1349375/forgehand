@@ -16,6 +16,7 @@ import {
   recordSnap, type HandStats,
 } from './stats';
 import { initialSettleState, settleStep, type SettleState } from './targets';
+import type { Lang } from '../../shared/i18n/lang';
 import { badgeText } from './text';
 import {
   EMPTY_TARGET, targetKey, type GestureKind, type HandSample, type HandSlot, type HandState, type HandView, type OverlayFrame, type Point, type Target,
@@ -236,14 +237,22 @@ export class HandController {
   private blocked: [Blocked, Blocked] = [null, null];
   private gate: Gate = { level: 'full', reason: null };
   private objectCount = 0;
+  /** The language of the badge text (english-ui R40). Switched by `setLang`; the next frame's badges use it. */
+  private lang: Lang;
   private signature = '';
   /** Whether each slot had a hand in the latest frame. */
   private present: [boolean, boolean] = [false, false];
 
-  constructor(private readonly port: HandPort, options: { join?: JoinRule; lossMs?: number | null; fistEnabled?: boolean } = {}) {
+  constructor(private readonly port: HandPort, options: { join?: JoinRule; lossMs?: number | null; fistEnabled?: boolean; lang?: Lang } = {}) {
     this.join = options.join ?? joinGesture;
     this.lossMs = options.lossMs ?? null;
     this.fistEnabled = options.fistEnabled ?? FIST_ENABLED;
+    this.lang = options.lang ?? 'zh-TW';
+  }
+
+  /** Switches the badge language (english-ui R40). Called by `useHandControl` when the UI language changes. */
+  setLang(lang: Lang): void {
+    this.lang = lang;
   }
 
   /** The running two-hand gesture's measurements, or null. */
@@ -1052,7 +1061,7 @@ export class HandController {
       const value = joiner?.gesture === 'explode' ? Math.round(joiner.explode * 100) : joiner?.gesture === 'rotate' ? Math.round(joiner.rotated) : null;
       views.push({
         slot, state, targetKey: targetKey(track.settle.settled), points: track.points, cursor: track.cursor, palm: track.palm,
-        badge: badgeText({ state, target, gesture, value, objectName, inert, ready, input }),
+        badge: badgeText({ state, target, gesture, value, objectName, inert, ready, input }, this.lang),
         // Only what differs from the default of the state is exposed: a hold by a pinch, a join by a fist (the knob).
         ...((state === 'hold' && input === 'pinch') || (state === 'join' && input === 'fist') ? { input } : {}),
       });

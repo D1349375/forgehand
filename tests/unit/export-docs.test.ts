@@ -27,8 +27,8 @@ function kit(ws: Workspace, pieces = demoPieces()) {
   const found = checkJoints(scoped, PROFILE, features);
   const steps = stepNumbers(scoped, PROFILE, features);
   const skipped = featuresSkippedJoints(found);
-  const bom = buildBom(scoped, PROFILE, pieces, features, skipped, steps);
-  const findings = sortFindings([...jointFindings(scoped, found, steps), ...unconfirmedFindings(scoped, steps), ...classFindings(scoped)]);
+  const bom = buildBom(scoped, PROFILE, pieces, features, skipped, steps, 'zh-TW');
+  const findings = sortFindings([...jointFindings(scoped, found, steps, 'zh-TW'), ...unconfirmedFindings(scoped, steps, 'zh-TW'), ...classFindings(scoped, 'zh-TW')]);
   return { scoped, features, found, steps, skipped, bom, findings };
 }
 
@@ -56,13 +56,13 @@ describe('export findings', () => {
     expect(Object.keys(EXPORT_MESSAGES).sort()).toEqual(Object.keys(expected).sort());
     for (const [code, [severity, message]] of Object.entries(expected) as Array<[ExportFindingCode, [string, string]]>) {
       expect(EXPORT_SEVERITY[code], code).toBe(severity);
-      expect(exportMessage(code, params), code).toBe(message);
+      expect(exportMessage(code, params, 'zh-TW'), code).toBe(message);
     }
   });
 
   it('turns checkJoints output into findings with a step prefix', () => {
     const { scoped, found, steps } = kit(demoPairWithScrew({ touching: false }));
-    const list = jointFindings(scoped, found, steps);
+    const list = jointFindings(scoped, found, steps, 'zh-TW');
     expect(list).toEqual([
       { severity: 'error', code: 'APART', source: 'joint', message: '步驟 1：已分開，可按「重新對齊」。', jointId: 'joint-1', step: 1, piece: null },
       { severity: 'info', code: 'NO_MATERIAL', source: 'joint', message: '步驟 1：未指定材料，先以一般 FDM 塑膠估算。', jointId: 'joint-1', step: 1, piece: null },
@@ -72,25 +72,25 @@ describe('export findings', () => {
   it('prefixes a joint without a step with its label', () => {
     const { scoped } = kit(demoPairWithScrew());
     const map = new Map<string, Finding[]>([['joint-1', [{ jointId: 'joint-1', severity: 'error', code: 'NO_FACE', params: { n: 0, item: '', part: '', material: '', glue: '', sameObject: false }, message: 'x' }]]]);
-    expect(jointFindings(scoped, map, new Map())[0]!.message).toBe('「雙鏡頭概念裝置・外殼」↔「雙鏡頭概念裝置・外殼」：x');
+    expect(jointFindings(scoped, map, new Map(), 'zh-TW')[0]!.message).toBe('「雙鏡頭概念裝置・外殼」↔「雙鏡頭概念裝置・外殼」：x');
   });
 
   it('reports every unconfirmed joint with its method', () => {
     const { scoped, steps } = kit(demoPairWithScrew({ confirmed: false }));
-    expect(unconfirmedFindings(scoped, steps)).toEqual([{
+    expect(unconfirmedFindings(scoped, steps, 'zh-TW')).toEqual([{
       severity: 'warning', code: 'JOINT_UNCONFIRMED', source: 'export', jointId: 'joint-1', step: 1, piece: null,
       message: '接合「雙鏡頭概念裝置・外殼」↔「雙鏡頭概念裝置・外殼」尚未確認，先以「熱壓螺母＋螺絲」匯出。',
     }]);
-    expect(unconfirmedFindings(kit(demoPairWithScrew()).scoped, steps)).toEqual([]);
+    expect(unconfirmedFindings(kit(demoPairWithScrew()).scoped, steps, 'zh-TW')).toEqual([]);
   });
 
   it('reports bought and machined parts, qualified by object only when there are several', () => {
-    const single = classFindings(scopeWorkspace(interiorPartWorkspace(), WHOLE));
+    const single = classFindings(scopeWorkspace(interiorPartWorkspace(), WHOLE), 'zh-TW');
     expect(single.map(item => [item.code, item.severity, item.message])).toEqual([['BOUGHT', 'info', '「cell」是外購件，不會產生列印檔。']]);
-    const metal = classFindings(scopeWorkspace(setMaterial(interiorPartWorkspace(), 'casing', 'steel'), WHOLE));
+    const metal = classFindings(scopeWorkspace(setMaterial(interiorPartWorkspace(), 'casing', 'steel'), WHOLE), 'zh-TW');
     expect(metal.map(item => item.code)).toEqual(['MACHINED', 'BOUGHT']);
     expect(metal[0]!.message).toBe('「shell」是金屬件，需另行加工，不會產生列印檔。');
-    const pair = classFindings(kit(demoPairWithScrew()).scoped);
+    const pair = classFindings(kit(demoPairWithScrew()).scoped, 'zh-TW');
     expect(pair.map(item => item.message)).toEqual([
       '「雙鏡頭概念裝置・內部電路概念件」是外購件，不會產生列印檔。',
       '「雙鏡頭概念裝置・內部電路概念件」是外購件，不會產生列印檔。',
@@ -130,7 +130,7 @@ describe('export findings', () => {
 
 describe('COMPONENT_SEALED (design-fidelity requirement 10)', () => {
   const sealed = finding({
-    code: 'COMPONENT_SEALED', piece: 'P01', message: exportMessage('COMPONENT_SEALED', { part: '主板', piece: '外殼' }),
+    code: 'COMPONENT_SEALED', piece: 'P01', message: exportMessage('COMPONENT_SEALED', { part: '主板', piece: '外殼' }, 'zh-TW'),
   });
   it('is a warning that sorts right after COMPONENT_BLOCKED', () => {
     const list = [
@@ -143,11 +143,11 @@ describe('COMPONENT_SEALED (design-fidelity requirement 10)', () => {
   it('shows in bom.md and the assembly sheet like every finding', () => {
     const { bom } = kit(demoPairWithScrew());
     const message = '外購件「主板」被封在「外殼」裡面，需要在列印中途放入，或把外殼分成殼體和上蓋。';
-    expect(bomMarkdown(bom, [sealed], META)).toContain(`- ⚠ 警告：${message}`);
-    expect(assemblySheetHtml({ title: META.title, date: META.date, image: null, bom, steps: [], findings: [sealed] })).toContain(message);
+    expect(bomMarkdown(bom, [sealed], META, 'zh-TW')).toContain(`- ⚠ 警告：${message}`);
+    expect(assemblySheetHtml({ title: META.title, date: META.date, image: null, bom, steps: [], findings: [sealed] }, 'zh-TW')).toContain(message);
   });
   it('never blocks: the dialog counts it as a problem and still lets the export go on', () => {
-    expect(problemBanner([sealed])).toBe('有 1 個問題，仍可繼續匯出。');
+    expect(problemBanner([sealed], 'zh-TW')).toBe('有 1 個問題，仍可繼續匯出。');
   });
 });
 describe('buildBom', () => {
@@ -202,7 +202,7 @@ describe('bomCsv', () => {
   const HEADER = ['類別', '編號', '名稱', '物件', '材料', '尺寸 (mm)', '數量', '單件體積 (cm³)', '檔案', '包含零件', '用於步驟', '備註'];
 
   it('starts with the byte-order mark and the header, uses CRLF, and has one row per entry', () => {
-    const csv = bomCsv(kit(demoPairWithScrew()).bom);
+    const csv = bomCsv(kit(demoPairWithScrew()).bom, 'zh-TW');
     expect(csv.charCodeAt(0)).toBe(0xfeff);
     expect(csv.endsWith('\r\n')).toBe(true);
     expect(csv.replace(/\r\n/g, '')).not.toMatch(/[\r\n]/);
@@ -219,10 +219,10 @@ describe('bomCsv', () => {
   });
 
   it('writes machined parts, the unset material text and the problem note', () => {
-    const rows = parseCsv(bomCsv(kit(metalPair(), [pieceInfo({ material: null })]).bom).slice(1));
+    const rows = parseCsv(bomCsv(kit(metalPair(), [pieceInfo({ material: null })]).bom, 'zh-TW').slice(1));
     expect(rows[1]![4]).toBe('未指定（以 PLA 估）');
     expect(rows.find(row => row[0] === '加工件')).toEqual(['加工件', '', 'body', 'Block A', '鋁', '40.0 × 20.0 × 30.0', '1', '', '', '', '', 'M3 攻牙孔 ×2']);
-    const apart = parseCsv(bomCsv(kit(demoPairWithScrew({ touching: false })).bom).slice(1)).filter(row => row[0] === '標準件');
+    const apart = parseCsv(bomCsv(kit(demoPairWithScrew({ touching: false })).bom, 'zh-TW').slice(1)).filter(row => row[0] === '標準件');
     expect(apart.length).toBeGreaterThan(0);
     expect(apart.every(row => row[11] === '接合有問題，請先修正。')).toBe(true);
   });
@@ -232,7 +232,7 @@ describe('bomCsv', () => {
       pieceInfo({ name: HOSTILE_NAME, objectName: 'a, "b"\nc', partNames: ['=1+1', '+x', '-x', '@x', '\tx'] }),
       pieceInfo({ number: 'P02', name: '-5', file: 'stl/P02-x.stl' }),
     ];
-    const csv = bomCsv(kit(hostileWorkspace(), pieces).bom);
+    const csv = bomCsv(kit(hostileWorkspace(), pieces).bom, 'zh-TW');
     const rows = parseCsv(csv.slice(1));
     expect(rows[1]![2]).toBe(`'${HOSTILE_NAME}`);
     expect(rows[1]![3]).toBe('a, "b"\nc');
@@ -245,7 +245,7 @@ describe('bomCsv', () => {
   });
 
   it('is deterministic', () => {
-    expect(bomCsv(kit(demoPairWithScrew()).bom)).toBe(bomCsv(kit(demoPairWithScrew()).bom));
+    expect(bomCsv(kit(demoPairWithScrew()).bom, 'zh-TW')).toBe(bomCsv(kit(demoPairWithScrew()).bom, 'zh-TW'));
   });
 });
 
@@ -254,7 +254,7 @@ const META = { title: '雙鏡頭概念裝置、雙鏡頭概念裝置', date: '20
 describe('bomMarkdown', () => {
   it('has a title, the date, the concept note, a table per non-empty category and the total volume', () => {
     const { bom, findings } = kit(demoPairWithScrew());
-    const md = bomMarkdown(bom, findings, META);
+    const md = bomMarkdown(bom, findings, META, 'zh-TW');
     expect(md.split('\n').slice(0, 8)).toEqual([
       '# 材料清單（BOM）', '', '雙鏡頭概念裝置、雙鏡頭概念裝置', '', '日期：2026-11-21 10:00', '', '> 概念設計：尺寸與數量請在列印與購買前確認。', '',
     ]);
@@ -269,7 +269,7 @@ describe('bomMarkdown', () => {
 
   it('leaves out the printed category when nothing is printed, and lists machined parts', () => {
     const { bom, findings } = kit(metalPair(), []);
-    const md = bomMarkdown(bom, findings, META);
+    const md = bomMarkdown(bom, findings, META, 'zh-TW');
     expect(md).not.toContain('## 列印件');
     expect(md).not.toContain('列印總體積');
     expect(md).toContain('## 加工件');
@@ -278,7 +278,7 @@ describe('bomMarkdown', () => {
 
   it('lists errors and warnings under 問題 with their severity word', () => {
     const { bom, findings } = kit(demoPairWithScrew({ touching: false, confirmed: false }));
-    const md = bomMarkdown(bom, findings, META);
+    const md = bomMarkdown(bom, findings, META, 'zh-TW');
     expect(md).toContain('- ⛔ 錯誤：步驟 1：已分開，可按「重新對齊」。');
     expect(md).toContain('- ⚠ 警告：接合「雙鏡頭概念裝置・外殼」↔「雙鏡頭概念裝置・外殼」尚未確認，先以「熱壓螺母＋螺絲」匯出。');
     expect(md).not.toContain('沒有錯誤或警告。');
@@ -287,7 +287,7 @@ describe('bomMarkdown', () => {
   it('escapes names so a table row keeps its columns and no markup gets through', () => {
     const pieces = [pieceInfo({ name: HOSTILE_NAME, objectName: '<b>x</b>\nline', partNames: ['a|b', '[x](http://evil)', '*bold*', '`code`'] })];
     const { bom, findings } = kit(hostileWorkspace(), pieces);
-    const md = bomMarkdown(bom, findings, { title: HOSTILE_NAME, date: '2026-11-21 10:00' });
+    const md = bomMarkdown(bom, findings, { title: HOSTILE_NAME, date: '2026-11-21 10:00' }, 'zh-TW');
     const unescapedPipes = (line: string) => (line.match(/(?<!\\)\|/g) ?? []).length;
     const tableLines = md.split('\n').filter(line => line.startsWith('|'));
     expect(tableLines.length).toBeGreaterThan(0);
@@ -316,7 +316,7 @@ function sheet(ws: Workspace, image: Uint8Array | null = IMAGE, pieces = demoPie
   const list = assemblyNotes(scoped, PROFILE, 'zh-TW', features).map(note => ({
     number: steps.get(note.jointId)!, text: note.text, problem: problems.has(note.jointId),
   }));
-  return assemblySheetHtml({ title, date: META.date, image, bom, steps: list, findings });
+  return assemblySheetHtml({ title, date: META.date, image, bom, steps: list, findings }, 'zh-TW');
 }
 
 describe('assemblySheetHtml', () => {

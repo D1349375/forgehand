@@ -94,9 +94,9 @@ describe('the grab rows of joinGesture (Task 11)', () => {
 describe('the assemble badge and debug line', () => {
   const view = { target: EMPTY_TARGET, value: null, objectName: 'Block B' } as const;
   it('says 捏住 for a hold that a pinch started, and shows a ring instead of the square', () => {
-    expect(badgeText({ ...view, state: 'hold', gesture: 'assemble', ready: false, input: 'pinch' })).toBe('手勢：捏住 Block B');
-    expect(badgeText({ ...view, state: 'hold', gesture: 'assemble', ready: true, input: 'pinch' })).toBe('手勢：可以接合');
-    expect(badgeText({ ...view, state: 'hold', gesture: 'assemble', input: 'fist' })).toBe('手勢：握住 Block B');
+    expect(badgeText({ ...view, state: 'hold', gesture: 'assemble', ready: false, input: 'pinch' }, 'zh-TW')).toBe('手勢：捏住 Block B');
+    expect(badgeText({ ...view, state: 'hold', gesture: 'assemble', ready: true, input: 'pinch' }, 'zh-TW')).toBe('手勢：可以接合');
+    expect(badgeText({ ...view, state: 'hold', gesture: 'assemble', input: 'fist' }, 'zh-TW')).toBe('手勢：握住 Block B');
     expect(overlayStyle({ state: 'hold', input: 'pinch' }).mark).toBe('ring-filled');
     expect(overlayStyle({ state: 'hold', input: 'fist' }).mark).toBe('square-filled');
     expect(overlayStyle({ state: 'hold' }).mark).toBe('square-filled');
@@ -105,20 +105,20 @@ describe('the assemble badge and debug line', () => {
   });
 
   it('shows the held object until the snap is ready, then 可以接合', () => {
-    expect(badgeText({ ...view, state: 'hold', gesture: 'assemble', ready: false })).toBe('手勢：握住 Block B');
-    expect(badgeText({ ...view, state: 'hold', gesture: 'assemble', ready: true })).toBe('手勢：可以接合');
-    expect(badgeText({ ...view, state: 'hold', gesture: 'hold' })).toBe('手勢：握住 Block B');
+    expect(badgeText({ ...view, state: 'hold', gesture: 'assemble', ready: false }, 'zh-TW')).toBe('手勢：握住 Block B');
+    expect(badgeText({ ...view, state: 'hold', gesture: 'assemble', ready: true }, 'zh-TW')).toBe('手勢：可以接合');
+    expect(badgeText({ ...view, state: 'hold', gesture: 'hold' }, 'zh-TW')).toBe('手勢：握住 Block B');
   });
 
   it('adds the snap numbers once an assemble has started, and not before', () => {
     const tracking = { delegate: 'GPU' as const, fps: 30, inferenceMs: 8, hands: 2, pinchMm: [] as (number | null)[], gesture: 'assemble' as const };
     const stats = createStats();
-    expect(debugLine(stats, tracking)).not.toContain('接合：');
+    expect(debugLine(stats, tracking, 'zh-TW')).not.toContain('接合：');
     stats.assembles = 1;
-    expect(debugLine(stats, tracking)).toContain('接合：間隙 — mm · 角度 —° · 重疊 — mm² · 偵測 — ms · 接合 0');
+    expect(debugLine(stats, tracking, 'zh-TW')).toContain('接合：間隙 — mm · 角度 —° · 重疊 — mm² · 偵測 — ms · 接合 0');
     stats.snap = { gapMm: 4.26, angleDeg: 1.04, overlapMm2: 1200.4, detectMs: 0.62 };
     stats.joins = 2;
-    expect(debugLine(stats, tracking)).toContain('接合：間隙 4.3 mm · 角度 1.0° · 重疊 1200 mm² · 偵測 0.6 ms · 接合 2');
+    expect(debugLine(stats, tracking, 'zh-TW')).toContain('接合：間隙 4.3 mm · 角度 1.0° · 重疊 1200 mm² · 偵測 0.6 ms · 接合 2');
   });
 });
 

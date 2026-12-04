@@ -1,16 +1,21 @@
+import { methodLabel } from '../../shared/export-plan';
+import { joinList } from '../../shared/i18n/format';
+import type { Lang } from '../../shared/i18n/lang';
 import { jointFeatures, type FeatureSet, type JointFeature, type JointFeatureSet } from '../../shared/features';
-import { FACE_LABELS, faceAllows, faceShape, type FaceShape, type Joint, type JointMethod, type JointNeeds, type JointSide } from '../../shared/joint';
+import { faceAllows, faceLabel, faceShape, type FaceShape, type Joint, type JointMethod, type JointNeeds, type JointSide } from '../../shared/joint';
 import { checkJoints, recommendFor, sideInfo, type Finding, type Recommendation, type Severity } from '../../shared/joint-rules';
 import type { PrinterProfile } from '../../shared/printer';
 import { GLUES, INSERTS, MAGNETS, PINS, SCREWS } from '../../shared/standard-parts';
 import { findObject, type Workspace } from '../../shared/workspace';
+import { JOINT_UI_TEXT } from '../i18n/joints';
 import {
-  JOINT_STATE_LABELS, METHOD_KIND_ORDER, METHOD_LABELS, askAgentText, findingLine, glueLabel, magnetLabel, methodSummary, sideName, type JointState,
+  METHOD_KIND_ORDER, askAgentText, findingLine, glueLabel, jointStateLabel, magnetLabel, methodSummary, sideName, type JointState,
 } from './labels';
 
 /**
  * View models of the 接合 panel and the joint card (assembly-joints design 8.4), plus the
  * pure rules of requirement 55 (what a change in the card does to the joint). No React, no DOM.
+ * Every text takes the language as its last parameter (english-ui design 7.2).
  */
 
 /** Everything derived from the workspace and the printer profile that the panel shows (design 8.1). */
@@ -42,22 +47,23 @@ export interface JointRow {
 }
 
 /** The two side names of a joint, `object・part`. */
-export function jointSideNames(ws: Workspace, joint: Pick<Joint, 'a' | 'b'>): { a: string; b: string } {
+export function jointSideNames(ws: Workspace, joint: Pick<Joint, 'a' | 'b'>, lang: Lang): { a: string; b: string } {
   const name = (side: JointSide) => {
     const object = findObject(ws, side.objectId);
     const part = object?.model.parts.find(candidate => candidate.id === side.partId);
-    return sideName(object?.model.name ?? side.objectId, part?.name ?? side.partId);
+    return sideName(object?.model.name ?? side.objectId, part?.name ?? side.partId, lang);
   };
   return { a: name(joint.a), b: name(joint.b) };
 }
 
-export function jointRows(ws: Workspace, findings: ReadonlyMap<string, readonly Finding[]>): JointRow[] {
+export function jointRows(ws: Workspace, findings: ReadonlyMap<string, readonly Finding[]>, lang: Lang): JointRow[] {
   return ws.joints.map(joint => {
-    const names = jointSideNames(ws, joint);
+    const names = jointSideNames(ws, joint, lang);
     const state = jointState(joint, findings.get(joint.id));
+    const label = jointStateLabel(state, lang);
     return {
-      id: joint.id, label: `${names.a} ↔ ${names.b}`, methodLabel: methodSummary(joint.method), state,
-      stateText: JOINT_STATE_LABELS[state].text, icon: JOINT_STATE_LABELS[state].icon,
+      id: joint.id, label: `${names.a} ↔ ${names.b}`, methodLabel: methodSummary(joint.method, lang), state,
+      stateText: label.text, icon: label.icon,
     };
   });
 }
@@ -75,42 +81,44 @@ const firstOf = (features: readonly JointFeature[], kind: JointFeature['kind']) 
  * 「M3×8 螺絲 ×2、M3×5.7 熱壓螺母 ×2、螺母孔 Ø4.20 mm、沉孔 Ø6.20 mm」 (requirement 54).
  * Hole sizes are the printed sizes (the printer profile is already in them).
  */
-export function derivedText(joint: Pick<Joint, 'method'>, set: JointFeatureSet | undefined): string {
+export function derivedText(joint: Pick<Joint, 'method'>, set: JointFeatureSet | undefined, lang: Lang): string {
   if (!set) return '';
+  const text = JOINT_UI_TEXT[lang].card.derived;
   const { method } = joint;
   const { features, derived } = set;
   const parts: string[] = [];
-  const hole = (label: string, feature: JointFeature | undefined) => { if (feature) parts.push(`${label} Ø${mm(feature.diameter)} mm`); };
+  const hole = (key: keyof typeof text.hole, feature: JointFeature | undefined) => { if (feature) parts.push(`${text.hole[key]} Ø${mm(feature.diameter)} mm`); };
   switch (method.kind) {
     case 'screw-insert': {
       const length = derived.screwLengthMm;
-      parts.push(length === null ? `${method.size} 螺絲：沒有合適的標準長度` : `${method.size}×${length} 螺絲 ×${derived.positions}`);
+      parts.push(length === null ? text.screwNoLength({ size: method.size }) : text.screw({ size: method.size, length, n: derived.positions }));
       const inserts = features.filter(feature => feature.kind === 'insert-hole').length;
-      if (inserts > 0) parts.push(`${method.size}×${INSERTS[method.size].lengthMm} 熱壓螺母 ×${inserts}`);
-      hole('螺母孔', firstOf(features, 'insert-hole'));
-      hole('螺紋孔', firstOf(features, 'tapped-hole'));
-      hole('沉孔', firstOf(features, 'counterbore'));
-      hole('螺柱', firstOf(features, 'boss'));
+      if (inserts > 0) parts.push(text.insert({ size: method.size, length: INSERTS[method.size].lengthMm, n: inserts }));
+      hole('insert', firstOf(features, 'insert-hole'));
+      hole('tapped', firstOf(features, 'tapped-hole'));
+      hole('counterbore', firstOf(features, 'counterbore'));
+      hole('boss', firstOf(features, 'boss'));
       break;
     }
     case 'magnet': {
-      parts.push(`${magnetLabel(method.magnet)} 磁鐵 ×${2 * derived.positions}`);
-      hole('磁鐵孔', firstOf(features, 'magnet-pocket'));
+      parts.push(text.magnet({ label: magnetLabel(method.magnet), n: 2 * derived.positions }));
+      hole('magnet', firstOf(features, 'magnet-pocket'));
       break;
     }
     case 'pin': {
       const length = derived.pinLengthMm;
-      parts.push(length === null ? `Ø${PINS[method.pin].diameterMm} mm 定位銷：沒有合適的標準長度` : `Ø${PINS[method.pin].diameterMm}×${length} mm 定位銷 ×${derived.positions}`);
-      hole('銷孔', firstOf(features, 'pin-hole'));
+      const diameter = String(PINS[method.pin].diameterMm);
+      parts.push(length === null ? text.pinNoLength({ d: diameter }) : text.pin({ d: diameter, length, n: derived.positions }));
+      hole('pin', firstOf(features, 'pin-hole'));
       break;
     }
     case 'glue': {
-      parts.push(glueLabel(method.glue));
-      parts.push(`接觸面積 ${Math.round(derived.contactAreaMm2)} mm²`);
+      parts.push(glueLabel(method.glue, lang));
+      parts.push(text.contactArea({ area: Math.round(derived.contactAreaMm2) }));
       break;
     }
   }
-  return parts.join('、');
+  return joinList(lang, parts);
 }
 
 // ---------------------------------------------------------------------------
@@ -152,20 +160,21 @@ export interface JointCardModel {
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /** `null` when the joint does not exist (a card whose joint is gone closes). */
-export function jointCardModel(ws: Workspace, jointId: string, kit: Kit, recommendations: readonly Recommendation[]): JointCardModel | null {
+export function jointCardModel(ws: Workspace, jointId: string, kit: Kit, recommendations: readonly Recommendation[], lang: Lang): JointCardModel | null {
   const joint = ws.joints.find(candidate => candidate.id === jointId);
   if (!joint) return null;
-  const names = jointSideNames(ws, joint);
+  const names = jointSideNames(ws, joint, lang);
   const findings = kit.findings.get(joint.id) ?? [];
   const state = jointState(joint, findings);
-  const cardSide = (tag: 'a' | 'b', side: JointSide): CardSide => ({ tag, name: names[tag], faceLabel: FACE_LABELS[side.face] });
+  const cardSide = (tag: 'a' | 'b', side: JointSide): CardSide => ({ tag, name: names[tag], faceLabel: faceLabel(side.face, lang) });
+  const label = jointStateLabel(state, lang);
 
   const shapes: Array<FaceShape | null> = [joint.a, joint.b].map(side => {
     const part = findObject(ws, side.objectId)?.model.parts.find(candidate => candidate.id === side.partId);
     return part ? faceShape(part.primitive, side.face) : null;
   });
   const methodKinds = METHOD_KIND_ORDER.map(kind => ({
-    kind, label: METHOD_LABELS[kind],
+    kind, label: methodLabel(kind, lang),
     allowed: shapes.every(shape => shape === null || faceAllows(shape, { kind } as JointMethod)),
   }));
 
@@ -173,7 +182,7 @@ export function jointCardModel(ws: Workspace, jointId: string, kit: Kit, recomme
   const previews = (['a', 'b'] as const).flatMap(tag => {
     const side = joint[tag];
     const info = sideInfo(ws, side, tag);
-    return info && info.kind === 'printed' ? [{ side: tag, objectId: side.objectId, partId: side.partId, label: `預覽「${info.part.name}」列印件` }] : [];
+    return info && info.kind === 'printed' ? [{ side: tag, objectId: side.objectId, partId: side.partId, label: JOINT_UI_TEXT[lang].card.preview({ part: info.part.name }) }] : [];
   });
   const crossObject = joint.a.objectId !== joint.b.objectId;
   return {
@@ -181,20 +190,20 @@ export function jointCardModel(ws: Workspace, jointId: string, kit: Kit, recomme
     title: `${names.a} ↔ ${names.b}`,
     sideA: cardSide('a', joint.a),
     sideB: cardSide('b', joint.b),
-    state, stateText: JOINT_STATE_LABELS[state].text, icon: JOINT_STATE_LABELS[state].icon,
+    state, stateText: label.text, icon: label.icon,
     confirmed: joint.confirmed,
     method: joint.method,
     methodKinds,
     needs: joint.needs,
-    recommendation: top ? { label: methodSummary(top.method), reasons: top.reasons, ok: top.ok } : null,
-    derived: derivedText(joint, kit.features.joints.get(joint.id)),
-    findings: findings.map(findingLine),
+    recommendation: top ? { label: methodSummary(top.method, lang), reasons: top.reasons, ok: top.ok } : null,
+    derived: derivedText(joint, kit.features.joints.get(joint.id), lang),
+    findings: findings.map(finding => findingLine(finding, lang)),
     actions: {
       confirm: !joint.confirmed,
       useRecommendation: joint.confirmed && top !== null && !sameJson(top.method, joint.method),
       realign: crossObject && findings.some(finding => finding.code === 'APART'),
       previews,
-      askAgent: askAgentText(names.a, names.b),
+      askAgent: askAgentText(names.a, names.b, lang),
     },
   };
 }

@@ -14,6 +14,15 @@ import { unknownToolLabel, UNKNOWN_TOOL_LABEL } from '../../shared/agent';
 import { DEFAULT_PRINTER_PROFILE } from '../../shared/printer';
 import { WorkspaceError, addObject, createObject, emptyWorkspace, workspaceErrorText, type WorkspaceErrorCode } from '../../shared/workspace';
 import { CREATED_AT, twoBoxes } from '../fixtures/joint-workspace';
+import { badgeText, debugLine, handStatus, trackingDebugLine } from '../../src/hands/text';
+import { EMPTY_TARGET } from '../../src/hands/types';
+import { createStats } from '../../src/hands/stats';
+import { askAgentText, findingLine, JOINT_NOTICES, jointStateLabel, methodSummary, sideName } from '../../src/joints/labels';
+import { bomCsv, bomMarkdown, type Bom } from '../../src/export/bom';
+import { assemblySheetHtml } from '../../src/export/sheet';
+import { threeMfModelXml } from '../../src/export/threemf';
+import { EXPORT_SEVERITY, exportMessage } from '../../src/export/findings';
+import { sameSnapshot, snapshotKey } from '../../src/export/dialog-model';
 
 /** Every finding parameter at its empty value, so each case names only what it needs. */
 const NONE: FindingParams = { n: 0, item: '', part: '', material: '', glue: '', sameObject: false };
@@ -224,5 +233,140 @@ describe('converted fit texts (english-ui R13, R53)', () => {
     expect(en.resizeExplanation('Ring')).toBe('Adjust the inside of the ring part “Ring” to fit the wrist.');
     expect(sourceLabelFor('en', 'card')).toBe('card calibration');
     expect(sourceLabelFor('zh-TW', 'card')).toBe('卡片校正');
+  });
+});
+
+describe('hand control in English (english-ui Task 5, design 7.4)', () => {
+  const OPEN = { level: 'full' as const, reason: null };
+  const base = { tracker: 'ready' as const, gate: OPEN, cancelledAt: null, now: 0, handSeen: true };
+  it('gives the English status line for each state', () => {
+    expect(handStatus({ ...base, tracker: 'loading', handSeen: false }, 'en')).toEqual({
+      state: 'loading', text: 'Loading the hand tracking model (the first time takes about 20–30 seconds).',
+    });
+    expect(handStatus({ ...base, tracker: 'load-error' }, 'en')).toEqual({ state: 'error', text: 'Hand tracking is not available. You can still use the mouse.' });
+    expect(handStatus({ ...base, gate: { level: 'off', reason: 'slow' } }, 'en').text).toBe(
+      'Hand tracking is too slow on this computer, so hand control is off. The skeleton still shows. Use the mouse.',
+    );
+    expect(handStatus({ ...base, gate: { level: 'view-only', reason: 'agent' } }, 'en').text).toBe('The agent is working. Hand control can only turn the view.');
+    expect(handStatus({ ...base, gate: { level: 'view-only', reason: 'exploded' }, fistEnabled: false }, 'en').text).toBe(
+      'Exploded view is on. Hand control can only turn the view. Close it to grab parts.',
+    );
+    expect(handStatus({ ...base, gate: { level: 'view-only', reason: 'exploded' }, fistEnabled: true }, 'en').text).toBe(
+      'Exploded view is on. A pinch can only turn the view, but a fist can still move the whole object. Close it to grab parts.',
+    );
+    expect(handStatus({ ...base, cancelledAt: 1000, now: 1000 }, 'en')).toEqual({ state: 'cancelled', text: 'Hand tracking was lost. This move was cancelled.' });
+    expect(handStatus({ ...base, handSeen: false }, 'en')).toEqual({
+      state: 'hint', text: 'Hold your hand up to the camera. Pinch a part to move it, or pinch empty space to turn the view.',
+    });
+    for (const status of [handStatus(base, 'en'), handStatus({ ...base, tracker: 'loading' }, 'en')]) expect(hasCjk(status.text)).toBe(false);
+  });
+  it('gives the English badge for each state, with the name in the text as it is', () => {
+    const view = { target: EMPTY_TARGET, gesture: 'hold' as const, value: null };
+    expect(badgeText({ ...view, state: 'hover', target: { kind: 'screen', id: 'x', label: 'Arm' } }, 'en')).toBe('Hand: aiming at Arm');
+    expect(badgeText({ ...view, state: 'hover' }, 'en')).toBe('Hand: standing by');
+    expect(badgeText({ ...view, state: 'hold', objectName: 'Demo' }, 'en')).toBe('Hand: holding Demo');
+    expect(badgeText({ ...view, state: 'hold', input: 'pinch', objectName: 'Demo' }, 'en')).toBe('Hand: pinching Demo');
+    expect(badgeText({ ...view, state: 'hold', gesture: 'assemble', ready: true }, 'en')).toBe('Hand: ready to join');
+    expect(badgeText({ ...view, state: 'join', gesture: 'explode', value: 45 }, 'en')).toBe('Hand: pulling apart 45%');
+    expect(badgeText({ ...view, state: 'join', gesture: 'rotate', value: -35 }, 'en')).toBe('Hand: rotating with both hands -35°');
+    expect(badgeText({ ...view, state: 'locked', inert: true }, 'en')).toBe('Hand: the other hand is working');
+    expect(badgeText({ ...view, state: 'fist' }, 'en')).toBe('Hand: fist');
+    expect(badgeText({ ...view, state: 'none' }, 'en')).toBe('');
+    expect(badgeText({ ...view, state: 'hover', target: { kind: 'screen', id: 'x', label: 'Arm' } }, 'zh-TW')).toBe('手勢：對準 Arm');
+  });
+  it('gives the English debug line, with the same numbers as the Chinese one', () => {
+    const tracking = { delegate: 'GPU' as const, fps: 22.4, inferenceMs: 48.2, hands: 2, pinchMm: [24.3, null] };
+    expect(trackingDebugLine(tracking, 'en')).toBe('GPU · 22 fps · Inference 48 ms · 2 hands · Pinch 24 / — mm');
+    expect(trackingDebugLine(tracking, 'zh-TW')).toBe('GPU · 每秒 22 幀 · 辨識 48 ms · 2 隻手 · 捏合 24／— mm');
+    expect(trackingDebugLine({ ...tracking, hands: 1, pinchMm: [], minFps: 0, lossMs: 2000 }, 'en')).toBe(
+      'GPU · 22 fps · Inference 48 ms · 1 hand · Speed gate 0 frames · Loss limit 2000 ms',
+    );
+    const idle = { delegate: null, fps: null, inferenceMs: null, hands: 0, pinchMm: [], gesture: 'none' as const };
+    expect(debugLine(createStats(), idle, 'en')).toBe(
+      '— · — fps · Inference — ms · 0 hands · Gesture none · Drags 0 / done 0 / cancelled 0 / lost while dragging 0 (longest 0 ms) · Two hands 0 · Inert pinches 0',
+    );
+    expect(hasCjk(debugLine(createStats(), idle, 'en'))).toBe(false);
+  });
+});
+
+describe('export kit in English (english-ui Task 5, design 7.3 and 7.4)', () => {
+  const WHOLE = { scope: 'workspace' as const, objectId: null };
+  const bom: Bom = {
+    pieces: [{
+      number: 'P01', name: 'Housing', objectId: 'o', objectName: 'Box', material: 'pla', count: 2, sizeMm: { x: 10, y: 20, z: 30 },
+      volumeMm3: 1000, file: 'stl/P01-housing.stl', partNames: ['Housing', 'Lid'],
+    }],
+    bought: [], machined: [], standard: [], totalVolumeMm3: 2000,
+  };
+  it('writes the BOM header row in English with the byte-order mark and CRLF', () => {
+    const csv = bomCsv(bom, 'en');
+    expect(csv.startsWith('\uFEFFCategory,No.,Name,Object,Material,Size (mm),Quantity,Volume per piece (cm³),File,Parts included,Used in steps,Note\r\n')).toBe(true);
+    expect(csv.split('\r\n')[1]!.startsWith('Printed,P01,Housing,Box,PLA,')).toBe(true);
+    expect(hasCjk(csv)).toBe(false);
+    expect(bomCsv(bom, 'zh-TW').startsWith('\uFEFF類別,編號,名稱,物件,材料,')).toBe(true);
+  });
+  it('writes the Markdown headings and the no-problem line in English', () => {
+    const md = bomMarkdown(bom, [], { title: 'Demo', date: '2026-11-21' }, 'en');
+    expect(md.split('\n')[0]).toBe('# Bill of materials (BOM)');
+    expect(md).toContain('## Print pieces');
+    expect(md).toContain('## Problems\n\nNo errors or warnings.');
+    expect(hasCjk(md)).toBe(false);
+  });
+  it('writes the assembly sheet in English, escapes a hostile English part name, and keeps the zh-TW head', () => {
+    const hostile: Bom = { ...bom, pieces: [{ ...bom.pieces[0]!, name: '<img src=x onerror=alert(1)>' }] };
+    const html = assemblySheetHtml({ title: 'Demo', date: '2026-11-21', image: null, bom: hostile, steps: [{ number: 1, text: 'Fix the lid', problem: false }], findings: [] }, 'en');
+    expect(html.startsWith('<!doctype html>\n<html lang="en">\n<head>\n')).toBe(true);
+    expect(html).toContain('<title>Assembly guide: Demo</title>');
+    expect(html).toContain('<h2>Assembly steps</h2>');
+    expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
+    expect(html).not.toContain('<img src=x');
+    expect(assemblySheetHtml({ title: 'Demo', date: '2026-11-21', image: null, bom, steps: [], findings: [] }, 'zh-TW')).toContain('<html lang="zh-Hant-TW">');
+  });
+  it('writes xml:lang="en" into the 3MF model', () => {
+    const mesh = { positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), indices: new Uint32Array([0, 1, 2]) };
+    const xml = threeMfModelXml({ title: 'Demo', objects: [{ number: 'P01', name: 'Box', color: '#CCCCCC', mesh, copies: 1 }] }, 'en');
+    expect(xml).toContain('<model unit="millimeter" xml:lang="en" ');
+  });
+  it('treats a change of language as a new snapshot, so the kit is prepared again', () => {
+    const ws = twoBoxes({ joint: true });
+    const zh = snapshotKey(ws, WHOLE, PROFILE, 'zh-TW');
+    const en = snapshotKey(ws, WHOLE, PROFILE, 'en');
+    expect(sameSnapshot(zh, zh)).toBe(true);
+    expect(sameSnapshot(zh, en)).toBe(false);
+    expect(sameSnapshot(en, snapshotKey(ws, WHOLE, PROFILE, 'en'))).toBe(true);
+  });
+  it('writes every export finding in English without Chinese characters', () => {
+    const params = { a: 'A', b: 'B', method: 'Magnet', part: 'Motherboard', piece: 'Shell', n: 2 };
+    for (const code of Object.keys(EXPORT_SEVERITY) as Array<keyof typeof EXPORT_SEVERITY>) {
+      const message = exportMessage(code, params, 'en');
+      expect(message.length, code).toBeGreaterThan(0);
+      expect(hasCjk(message), code).toBe(false);
+    }
+    expect(exportMessage('COMPONENT_SEALED', { part: 'Motherboard', piece: 'Shell' }, 'en')).toBe(
+      'The bought component “Motherboard” is sealed inside “Shell”. Put it in during printing, or split the shell into a body and a lid.',
+    );
+    expect(exportMessage('COMPONENT_SEALED', { part: '主板', piece: '外殼' }, 'zh-TW')).toBe('外購件「主板」被封在「外殼」裡面，需要在列印中途放入，或把外殼分成殼體和上蓋。');
+  });
+});
+
+describe('joint UI in English (english-ui Task 5, design 7.2 and 7.4)', () => {
+  it('gives the English joint labels, names and notices, and keeps the zh-TW ones', () => {
+    expect(jointStateLabel('problem', 'en')).toEqual({ text: 'Problem', icon: '⚠' });
+    expect(jointStateLabel('pending', 'zh-TW').text).toBe('待確認');
+    expect(sideName('Box', 'lid', 'en')).toBe('Box / lid');
+    expect(sideName('甲', '外殼', 'zh-TW')).toBe('甲・外殼');
+    expect(methodSummary({ kind: 'magnet', magnet: 'd6x3', count: 2 }, 'en')).toBe('Magnet 6×3 mm ×2');
+    expect(methodSummary({ kind: 'screw-insert', size: 'M3', count: 2, insertSide: 'a' }, 'en')).toBe('Heat-set insert + screw M3 ×2');
+    expect(JOINT_NOTICES.joined('A', 'B', 'en')).toBe('Joined “A” and “B”. Check how they are fixed.');
+    expect(JOINT_NOTICES.cascade(2, 'en')).toBe('Removed 2 joints with it.');
+    expect(JOINT_NOTICES.cascade(1, 'en')).toBe('Removed 1 joint with it.');
+    expect(JOINT_NOTICES.rejected('en')).toBe('This joint change did not pass validation, so it was not applied.');
+    expect(askAgentText('A', 'B', 'en')).toBe('Please help me choose how to fix the joint “A” ↔ “B”. Ask me about the load and disassembly needs first.');
+    expect(findingLine({ jointId: 'j', severity: 'error', code: 'NO_FACE', params: NONE, message: '' }, 'en')).toEqual({
+      severity: 'error', icon: '✕', text: 'The joint face no longer exists. Delete this joint.',
+    });
+    for (const text of [JOINT_NOTICES.noFaceOnPart('en'), askAgentText('A', 'B', 'en'), methodSummary({ kind: 'glue', glue: 'ca' }, 'en')]) {
+      expect(hasCjk(text)).toBe(false);
+    }
   });
 });

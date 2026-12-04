@@ -1,5 +1,8 @@
-import { MATERIALS } from '../../shared/materials';
-import { BOUGHT_NOTE, CONCEPT_NOTE, materialText, STANDARD_PROBLEM_NOTE, type Bom } from './bom';
+import { HTML_LANG, type Lang } from '../../shared/i18n/lang';
+import { colon, joinList } from '../../shared/i18n/format';
+import { materialLabel } from '../../shared/materials';
+import { EXPORT_HEADERS, EXPORT_TEXT } from '../i18n/export';
+import { materialText, type Bom } from './bom';
 import type { ExportFinding } from './findings';
 import { base64, formatCm3, formatSize, htmlEscape } from './format';
 
@@ -7,11 +10,13 @@ import { base64, formatCm3, formatSize, htmlEscape } from './format';
  * The assembly sheet (requirements 35 to 39, design 5.3): one self-contained HTML file with
  * inline CSS, the exploded image as a `data:` URL, no script and no external resource. Every
  * name in it comes from model output, so every text value goes through `htmlEscape`.
+ * The sheet is written in `lang` (`<html lang>` and the headings); the texts are in `src/i18n/export.ts`.
  */
 
-export const STEP_PROBLEM_TEXT = '這個接合有問題，孔位沒有加工，請先修正後再匯出。';
-export const NO_STEPS_TEXT = '這個套件沒有接合步驟。';
-export const TOLERANCE_NOTE = '公差會因印表機與線材而不同。請先列印公差測試件，再依結果調整列印設定。';
+/** The zh-TW values of the sheet's notes (the same text as the table's zh-TW side), for tests. */
+export const STEP_PROBLEM_TEXT = EXPORT_TEXT['zh-TW'].sheet.stepProblem;
+export const NO_STEPS_TEXT = EXPORT_TEXT['zh-TW'].sheet.noSteps;
+export const TOLERANCE_NOTE = EXPORT_TEXT['zh-TW'].sheet.tolerance;
 
 const CSP = "default-src 'none'; img-src data:; style-src 'unsafe-inline'";
 
@@ -39,8 +44,6 @@ li { margin: 1.5mm 0; }
 const cell = (value: string) => `<td>${htmlEscape(value)}</td>`;
 const head = (...names: string[]) => `<tr>${names.map(name => `<th>${htmlEscape(name)}</th>`).join('')}</tr>`;
 
-const SEVERITY_TEXT: Record<ExportFinding['severity'], string> = { error: '⛔ 錯誤', warning: '⚠ 警告', info: 'ℹ 提示' };
-
 export interface SheetInput {
   title: string;
   date: string;
@@ -51,61 +54,65 @@ export interface SheetInput {
   findings: readonly ExportFinding[];
 }
 
-export function assemblySheetHtml(input: SheetInput): string {
+export function assemblySheetHtml(input: SheetInput, lang: Lang): string {
   const { bom } = input;
+  const text = EXPORT_TEXT[lang].sheet;
+  const bomText = EXPORT_TEXT[lang].bom;
   const body: string[] = [`<h1>${htmlEscape(input.title)}</h1>`, `<p class="date">${htmlEscape(input.date)}</p>`];
-  if (input.image) body.push(`<img src="data:image/png;base64,${base64(input.image)}" alt="爆炸圖">`);
+  if (input.image) body.push(`<img src="data:image/png;base64,${base64(input.image)}" alt="${text.image}">`);
 
-  body.push('<h2>準備</h2>');
+  body.push(`<h2>${text.prepare}</h2>`);
   if (bom.pieces.length > 0) {
-    body.push('<h3>列印件</h3>', '<table>', head('編號', '名稱', '材料', '數量'));
-    for (const piece of bom.pieces) body.push(`<tr>${cell(piece.number)}${cell(piece.name)}${cell(materialText(piece.material))}${cell(String(piece.count))}</tr>`);
+    body.push(`<h3>${text.printed}</h3>`, '<table>', head(...Object.values(EXPORT_HEADERS[lang].sheetPrinted)));
+    for (const piece of bom.pieces) body.push(`<tr>${cell(piece.number)}${cell(piece.name)}${cell(materialText(piece.material, lang))}${cell(String(piece.count))}</tr>`);
     body.push('</table>');
   }
   if (bom.machined.length > 0) {
-    body.push('<h3>需加工的金屬件</h3>', '<table>', head('名稱', '材料', '尺寸 (mm)', '加工'));
+    body.push(`<h3>${text.machinedMetal}</h3>`, '<table>', head(...Object.values(EXPORT_HEADERS[lang].sheetMachined)));
     for (const row of bom.machined) {
-      body.push(`<tr>${cell(row.name)}${cell(MATERIALS[row.material].label)}${cell(formatSize(row.sizeMm))}${cell(row.features.join('、'))}</tr>`);
+      body.push(`<tr>${cell(row.name)}${cell(materialLabel(row.material, lang))}${cell(formatSize(row.sizeMm))}${cell(joinList(lang, row.features))}</tr>`);
     }
     body.push('</table>');
   }
   if (bom.bought.length > 0 || bom.standard.length > 0) {
-    body.push('<h3>需要購買</h3>', '<table>', head('名稱', '尺寸 (mm)', '數量', '備註'));
-    for (const row of bom.bought) body.push(`<tr>${cell(row.name)}${cell(formatSize(row.sizeMm))}${cell(String(row.count))}${cell(BOUGHT_NOTE)}</tr>`);
-    for (const row of bom.standard) body.push(`<tr>${cell(row.label)}${cell('')}${cell(String(row.quantity))}${cell(row.problem ? STANDARD_PROBLEM_NOTE : '')}</tr>`);
+    body.push(`<h3>${text.toBuy}</h3>`, '<table>', head(...Object.values(EXPORT_HEADERS[lang].sheetToBuy)));
+    for (const row of bom.bought) body.push(`<tr>${cell(row.name)}${cell(formatSize(row.sizeMm))}${cell(String(row.count))}${cell(bomText.boughtNote)}</tr>`);
+    for (const row of bom.standard) body.push(`<tr>${cell(row.label)}${cell('')}${cell(String(row.quantity))}${cell(row.problem ? bomText.standardProblem : '')}</tr>`);
     body.push('</table>');
   }
-  if (bom.pieces.length > 0) body.push(`<p class="note">列印總體積：${formatCm3(bom.totalVolumeMm3)} cm³</p>`);
-  if (bom.pieces.length === 0 && bom.machined.length === 0 && bom.bought.length === 0 && bom.standard.length === 0) body.push('<p>沒有需要準備的零件。</p>');
+  if (bom.pieces.length > 0) body.push(`<p class="note">${text.totalVolume({ cm3: formatCm3(bom.totalVolumeMm3) })}</p>`);
+  if (bom.pieces.length === 0 && bom.machined.length === 0 && bom.bought.length === 0 && bom.standard.length === 0) body.push(`<p>${text.nothing}</p>`);
 
-  body.push('<h2>組裝步驟</h2>');
+  body.push(`<h2>${text.steps}</h2>`);
   if (input.steps.length === 0) {
-    body.push(`<p>${NO_STEPS_TEXT}</p>`);
+    body.push(`<p>${text.noSteps}</p>`);
   } else {
     body.push('<ol>');
     for (const step of input.steps) {
-      body.push(`<li value="${step.number}">${htmlEscape(step.text)}${step.problem ? `<p class="problem">${STEP_PROBLEM_TEXT}</p>` : ''}</li>`);
+      body.push(`<li value="${step.number}">${htmlEscape(step.text)}${step.problem ? `<p class="problem">${text.stepProblem}</p>` : ''}</li>`);
     }
     body.push('</ol>');
   }
 
-  body.push('<h2>問題</h2>');
+  body.push(`<h2>${text.problems}</h2>`);
   const problems = input.findings.filter(finding => finding.severity !== 'info');
-  if (problems.length === 0) body.push('<p>沒有錯誤或警告。</p>');
-  else body.push('<ul>', ...problems.map(finding => `<li>${SEVERITY_TEXT[finding.severity]}：${htmlEscape(finding.message)}</li>`), '</ul>');
+  if (problems.length === 0) body.push(`<p>${text.noIssues}</p>`);
+  else {
+    body.push('<ul>', ...problems.map(finding => `<li>${bomText.severity[finding.severity]}${colon(lang)}${htmlEscape(finding.message)}</li>`), '</ul>');
+  }
   const infos = input.findings.length - problems.length;
-  if (infos > 0) body.push(`<p class="note">另有 ${infos} 則提示。</p>`);
+  if (infos > 0) body.push(`<p class="note">${text.moreNotes({ n: infos })}</p>`);
 
-  body.push(`<p class="note">${TOLERANCE_NOTE}</p>`, `<p class="note">${CONCEPT_NOTE}</p>`);
+  body.push(`<p class="note">${text.tolerance}</p>`, `<p class="note">${bomText.concept}</p>`);
 
   return [
     '<!doctype html>',
-    '<html lang="zh-Hant-TW">',
+    `<html lang="${HTML_LANG[lang]}">`,
     '<head>',
     '<meta charset="utf-8">',
     `<meta http-equiv="Content-Security-Policy" content="${CSP}">`,
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
-    `<title>${htmlEscape(`組裝說明：${input.title}`)}</title>`,
+    `<title>${htmlEscape(text.title({ title: input.title }))}</title>`,
     `<style>\n${STYLE}\n</style>`,
     '</head>',
     '<body>',

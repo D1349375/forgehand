@@ -911,8 +911,8 @@ describe('HandController, two-hand zoom (the real joinGesture)', () => {
 
   it('writes the zoom badge only for the joining hand', () => {
     const base = { target: EMPTY_TARGET, value: null };
-    expect(badgeText({ ...base, state: 'join', gesture: 'zoom' })).toBe('手勢：雙手縮放');
-    expect(badgeText({ ...base, state: 'orbit', gesture: 'zoom' })).toBe('手勢：轉動視角');
+    expect(badgeText({ ...base, state: 'join', gesture: 'zoom' }, 'zh-TW')).toBe('手勢：雙手縮放');
+    expect(badgeText({ ...base, state: 'orbit', gesture: 'zoom' }, 'zh-TW')).toBe('手勢：轉動視角');
   });
 });
 
@@ -1168,11 +1168,11 @@ describe('HandController, two-hand rotate (Task 8, the real joinGesture)', () =>
 
   it('writes the rotate badge only for the joining hand, and the signed angle as given', () => {
     const base = { target: EMPTY_TARGET };
-    expect(badgeText({ ...base, state: 'join', gesture: 'rotate', value: null })).toBe('手勢：雙手旋轉');
-    expect(badgeText({ ...base, state: 'join', gesture: 'rotate', value: 25 })).toBe('手勢：雙手旋轉 25°');
-    expect(badgeText({ ...base, state: 'join', gesture: 'rotate', value: -35 })).toBe('手勢：雙手旋轉 -35°');
-    expect(badgeText({ ...base, state: 'join', gesture: 'rotate', value: 0 })).toBe('手勢：雙手旋轉 0°');
-    expect(badgeText({ target: part('o1', 'p1', 'Arm'), state: 'grab', gesture: 'rotate', value: null })).toBe('手勢：已抓取 Arm');
+    expect(badgeText({ ...base, state: 'join', gesture: 'rotate', value: null }, 'zh-TW')).toBe('手勢：雙手旋轉');
+    expect(badgeText({ ...base, state: 'join', gesture: 'rotate', value: 25 }, 'zh-TW')).toBe('手勢：雙手旋轉 25°');
+    expect(badgeText({ ...base, state: 'join', gesture: 'rotate', value: -35 }, 'zh-TW')).toBe('手勢：雙手旋轉 -35°');
+    expect(badgeText({ ...base, state: 'join', gesture: 'rotate', value: 0 }, 'zh-TW')).toBe('手勢：雙手旋轉 0°');
+    expect(badgeText({ target: part('o1', 'p1', 'Arm'), state: 'grab', gesture: 'rotate', value: null }, 'zh-TW')).toBe('手勢：已抓取 Arm');
   });
 });
 
@@ -1666,33 +1666,33 @@ describe('decideFist', () => {
 describe('fist texts and marks', () => {
   const base = { gesture: 'none' as const, value: null };
   it('writes the badges: 握拳, 握住 with the object name, 拉開 with the percentage', () => {
-    expect(badgeText({ ...base, state: 'fist', target: EMPTY_TARGET })).toBe('手勢：握拳');
-    expect(badgeText({ ...base, state: 'hold', target: EMPTY_TARGET, objectName: 'Demo' })).toBe('手勢：握住 Demo');
-    expect(badgeText({ ...base, state: 'hold', target: EMPTY_TARGET, objectName: 'ABCDEFGHIJKLM' })).toBe('手勢：握住 ABCDEFGHIJKL…');
-    expect(badgeText({ ...base, state: 'hold', target: EMPTY_TARGET })).toBe('手勢：握住');
-    expect(badgeText({ state: 'join', target: EMPTY_TARGET, gesture: 'explode', value: 45 })).toBe('手勢：拉開 45%');
-    expect(badgeText({ state: 'join', target: EMPTY_TARGET, gesture: 'explode', value: 0 })).toBe('手勢：拉開 0%');
-    expect(badgeText({ state: 'join', target: EMPTY_TARGET, gesture: 'zoom', value: null })).toBe('手勢：雙手縮放');
+    expect(badgeText({ ...base, state: 'fist', target: EMPTY_TARGET }, 'zh-TW')).toBe('手勢：握拳');
+    expect(badgeText({ ...base, state: 'hold', target: EMPTY_TARGET, objectName: 'Demo' }, 'zh-TW')).toBe('手勢：握住 Demo');
+    expect(badgeText({ ...base, state: 'hold', target: EMPTY_TARGET, objectName: 'ABCDEFGHIJKLM' }, 'zh-TW')).toBe('手勢：握住 ABCDEFGHIJKL…');
+    expect(badgeText({ ...base, state: 'hold', target: EMPTY_TARGET }, 'zh-TW')).toBe('手勢：握住');
+    expect(badgeText({ state: 'join', target: EMPTY_TARGET, gesture: 'explode', value: 45 }, 'zh-TW')).toBe('手勢：拉開 45%');
+    expect(badgeText({ state: 'join', target: EMPTY_TARGET, gesture: 'explode', value: 0 }, 'zh-TW')).toBe('手勢：拉開 0%');
+    expect(badgeText({ state: 'join', target: EMPTY_TARGET, gesture: 'zoom', value: null }, 'zh-TW')).toBe('手勢：雙手縮放');
   });
   it('writes the exploded line of requirement 94 when fists are on, and the P0 line otherwise', () => {
     const input = { tracker: 'ready' as const, gate: VIEW_ONLY, cancelledAt: null, now: 0, handSeen: true };
-    expect(handStatus({ ...input, fistEnabled: true })).toEqual({
+    expect(handStatus({ ...input, fistEnabled: true }, 'zh-TW')).toEqual({
       state: 'exploded', text: '爆炸圖開啟中，捏合只能轉動視角，握拳仍可移動整個物件；收回後即可抓取零件。',
     });
-    expect(handStatus({ ...input, fistEnabled: false })).toEqual({ state: 'exploded', text: '爆炸圖開啟中，手勢只能轉動視角；收回後即可抓取零件。' });
-    expect(handStatus(input).text).toBe('爆炸圖開啟中，手勢只能轉動視角；收回後即可抓取零件。');
+    expect(handStatus({ ...input, fistEnabled: false }, 'zh-TW')).toEqual({ state: 'exploded', text: '爆炸圖開啟中，手勢只能轉動視角；收回後即可抓取零件。' });
+    expect(handStatus(input, 'zh-TW').text).toBe('爆炸圖開啟中，手勢只能轉動視角；收回後即可抓取零件。');
     // The agent line does not change.
-    expect(handStatus({ ...input, gate: { level: 'view-only', reason: 'agent' }, fistEnabled: true }).text).toBe('代理執行中，手勢只能轉動視角。');
+    expect(handStatus({ ...input, gate: { level: 'view-only', reason: 'agent' }, fistEnabled: true }, 'zh-TW').text).toBe('代理執行中，手勢只能轉動視角。');
   });
   it('adds the curl ratio and the fist state of both hands to the debug line once a hand has been seen', () => {
     const stats = createStats();
     const tracking = { delegate: 'GPU' as const, fps: 22, inferenceMs: 48, hands: 2, pinchMm: [24, 61], gesture: 'hold' as const };
-    expect(debugLine(stats, tracking)).not.toContain('曲度');
+    expect(debugLine(stats, tracking, 'zh-TW')).not.toContain('曲度');
     stats.hands[0] = { pinchM: 0.06, pinching: false, target: 'o1:p1', curl: 0.65, fist: true };
     stats.hands[1] = { pinchM: 0.05, pinching: false, target: '', curl: 1.841, fist: false };
-    expect(debugLine(stats, tracking)).toContain('手勢 hold · 曲度 0.65／1.84 · 握拳 是／否 · 拖曳');
+    expect(debugLine(stats, tracking, 'zh-TW')).toContain('手勢 hold · 曲度 0.65／1.84 · 握拳 是／否 · 拖曳');
     stats.hands[1] = { pinchM: null, pinching: false, target: '', curl: null, fist: false };
-    expect(debugLine(stats, tracking)).toContain('曲度 0.65／—');
+    expect(debugLine(stats, tracking, 'zh-TW')).toContain('曲度 0.65／—');
   });
   it('draws a hollow rounded square for the fist and a filled one while it holds, and nothing for other marks', () => {
     const recorder = () => {
@@ -1734,29 +1734,29 @@ describe('text', () => {
     expect(shortenName('一二三四五六七', 3)).toBe('一二三…');
   });
   it('writes the badge of every state with a 13-character name', () => {
-    expect(badgeText({ ...base, state: 'tracked', target: EMPTY_TARGET })).toBe('手勢：待命');
-    expect(badgeText({ ...base, state: 'hover', target: target(name13) })).toBe('手勢：對準 ABCDEFGHIJKL…');
-    expect(badgeText({ ...base, state: 'hover', target: { kind: 'screen', id: 'x', label: name13 } })).toBe('手勢：對準 ABCDEFGHIJKL…');
-    expect(badgeText({ ...base, state: 'grab', target: target(name13) })).toBe('手勢：已抓取 ABCDEFGHIJKL…');
-    expect(badgeText({ ...base, state: 'orbit', target: EMPTY_TARGET })).toBe('手勢：轉動視角');
-    expect(badgeText({ ...base, state: 'locked', target: target(name13) })).toBe('手勢：暫停');
-    expect(badgeText({ ...base, state: 'locked', target: target(name13), inert: true })).toBe('手勢：另一手操作中');
-    expect(badgeText({ ...base, state: 'join', target: EMPTY_TARGET })).toBe('手勢：雙手操作');
-    expect(badgeText({ ...base, state: 'none', target: EMPTY_TARGET })).toBe('');
+    expect(badgeText({ ...base, state: 'tracked', target: EMPTY_TARGET }, 'zh-TW')).toBe('手勢：待命');
+    expect(badgeText({ ...base, state: 'hover', target: target(name13) }, 'zh-TW')).toBe('手勢：對準 ABCDEFGHIJKL…');
+    expect(badgeText({ ...base, state: 'hover', target: { kind: 'screen', id: 'x', label: name13 } }, 'zh-TW')).toBe('手勢：對準 ABCDEFGHIJKL…');
+    expect(badgeText({ ...base, state: 'grab', target: target(name13) }, 'zh-TW')).toBe('手勢：已抓取 ABCDEFGHIJKL…');
+    expect(badgeText({ ...base, state: 'orbit', target: EMPTY_TARGET }, 'zh-TW')).toBe('手勢：轉動視角');
+    expect(badgeText({ ...base, state: 'locked', target: target(name13) }, 'zh-TW')).toBe('手勢：暫停');
+    expect(badgeText({ ...base, state: 'locked', target: target(name13), inert: true }, 'zh-TW')).toBe('手勢：另一手操作中');
+    expect(badgeText({ ...base, state: 'join', target: EMPTY_TARGET }, 'zh-TW')).toBe('手勢：雙手操作');
+    expect(badgeText({ ...base, state: 'none', target: EMPTY_TARGET }, 'zh-TW')).toBe('');
   });
   it('shows the cancel notice for CANCEL_NOTICE_MS, then nothing once a hand has been seen', () => {
     const input = { tracker: 'ready' as const, gate: FULL, cancelledAt: 1000, handSeen: true };
-    expect(handStatus({ ...input, now: 1000 })).toEqual({ state: 'cancelled', text: '手部追蹤中斷，已取消這次移動。' });
-    expect(handStatus({ ...input, now: 1000 + CANCEL_NOTICE_MS - 1 }).state).toBe('cancelled');
-    expect(handStatus({ ...input, now: 1000 + CANCEL_NOTICE_MS })).toEqual({ state: 'hidden', text: '' });
-    expect(handStatus({ ...input, cancelledAt: null, now: 1000 })).toEqual({ state: 'hidden', text: '' });
+    expect(handStatus({ ...input, now: 1000 }, 'zh-TW')).toEqual({ state: 'cancelled', text: '手部追蹤中斷，已取消這次移動。' });
+    expect(handStatus({ ...input, now: 1000 + CANCEL_NOTICE_MS - 1 }, 'zh-TW').state).toBe('cancelled');
+    expect(handStatus({ ...input, now: 1000 + CANCEL_NOTICE_MS }, 'zh-TW')).toEqual({ state: 'hidden', text: '' });
+    expect(handStatus({ ...input, cancelledAt: null, now: 1000 }, 'zh-TW')).toEqual({ state: 'hidden', text: '' });
     // The agent and exploded notices come before it.
-    expect(handStatus({ ...input, gate: VIEW_ONLY, now: 1000 }).state).toBe('exploded');
+    expect(handStatus({ ...input, gate: VIEW_ONLY, now: 1000 }, 'zh-TW').state).toBe('exploded');
   });
   it('writes the debug line with the counters', () => {
     const stats = createStats();
     Object.assign(stats, { drags: 3, commits: 2, cancels: 1, dragLosses: 1, longestDragGapMs: 420, twoHand: { zoom: 1 }, inert: 2 });
-    expect(debugLine(stats, { delegate: 'GPU', fps: 22, inferenceMs: 48, hands: 2, pinchMm: [24, 61], gesture: 'grab' })).toBe(
+    expect(debugLine(stats, { delegate: 'GPU', fps: 22, inferenceMs: 48, hands: 2, pinchMm: [24, 61], gesture: 'grab' }, 'zh-TW')).toBe(
       'GPU · 每秒 22 幀 · 辨識 48 ms · 2 隻手 · 捏合 24／61 mm · 手勢 grab · 拖曳 3／完成 2／取消 1／拖曳中遺失 1（最長 420 ms） · 雙手 1 · 無效捏合 2',
     );
   });

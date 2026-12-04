@@ -9,8 +9,10 @@ import { CONTACT_FACES, type FaceId, type Joint } from '../../shared/joint';
 import { CONTACT_ANGLE_DEG } from '../../shared/joint-constants';
 import type { MaterialId } from '../../shared/materials';
 import type { Part } from '../../shared/model';
+import type { Lang } from '../../shared/i18n/lang';
 import type { PrinterProfile } from '../../shared/printer';
 import { ZERO_TRANSFORM, type SceneObject, type Workspace } from '../../shared/workspace';
+import { EXPORT_TEXT } from '../i18n/export';
 import { featureSolids, primitiveSolid } from '../print/printable';
 import type { PieceInfo } from './bom';
 import { FUSE_MIN_MM3, FUSE_PARTS, LARGE_PIECE_MM } from './constants';
@@ -59,6 +61,8 @@ export interface PiecesInput {
   features: FeatureSet;
   /** Joints with an error finding: their features are not cut. */
   skipped: ReadonlySet<string>;
+  /** The language of the findings and piece names (english-ui Task 5). Defaults to zh-TW, as before. */
+  lang?: Lang;
   /** Defaults to `FUSE_PARTS`; tests pass `false` for one piece per printed part. */
   fuse?: boolean;
   signal?: AbortSignal;
@@ -69,7 +73,8 @@ export interface PiecesInput {
 }
 
 export function abortError(): DOMException {
-  return new DOMException('已停止準備匯出內容。', 'AbortError');
+  // Internal text: English (english-ui R57). The page shows its own wording for an abort.
+  return new DOMException('Stopped preparing the export.', 'AbortError');
 }
 
 interface Disposable { delete(): void }
@@ -161,6 +166,7 @@ const near = (a: THREE.Box3, b: THREE.Box3, gapM: number): boolean => a.clone().
 
 export async function buildPieces(ws: Workspace, profile: PrinterProfile, input: PiecesInput): Promise<PiecesResult> {
   const { wasm, features, signal } = input;
+  const lang: Lang = input.lang ?? 'zh-TW';
   const fuse = input.fuse ?? FUSE_PARTS;
   const { Manifold } = wasm;
   const steps = stepNumbers(ws, profile, features);
@@ -176,7 +182,7 @@ export async function buildPieces(ws: Workspace, profile: PrinterProfile, input:
   const featureSkips = new Set<string>([...input.skipped].filter(id => ws.joints.some(joint => joint.id === id)));
   const jointFinding = (code: ExportFindingCode, joint: Joint, params: Params = {}): ExportFinding => ({
     severity: EXPORT_SEVERITY[code], code, source: 'export',
-    message: exportMessage(code, { ...jointSideNames(ws, joint, 'zh-TW'), ...params }),
+    message: exportMessage(code, { ...jointSideNames(ws, joint, lang), ...params }, lang),
     jointId: joint.id, step: steps.get(joint.id) ?? null, piece: null,
   });
 
@@ -366,15 +372,15 @@ export async function buildPieces(ws: Workspace, profile: PrinterProfile, input:
             }
           }
 
-          const name = pieceName(mainPlaced.part, members.length);
+          const name = pieceName(mainPlaced.part, members.length, lang);
           if (result === null) {
             findings.push({
               severity: EXPORT_SEVERITY.PIECE_FAILED, code: 'PIECE_FAILED', source: 'export',
-              message: exportMessage('PIECE_FAILED', { piece: name }), jointId: null, step: null, piece: null,
+              message: exportMessage('PIECE_FAILED', { piece: name }, lang), jointId: null, step: null, piece: null,
             });
           } else {
             const { mesh } = result;
-            for (const joint of fusedJoints[at]!) drafts.push({ code: 'JOINT_FUSED', params: jointSideNames(ws, joint, 'zh-TW'), jointId: joint.id });
+            for (const joint of fusedJoints[at]!) drafts.push({ code: 'JOINT_FUSED', params: jointSideNames(ws, joint, lang), jointId: joint.id });
             for (const component of bought) {
               if (component.sealedIn !== null && members.some(item => item.part.id === component.sealedIn)) {
                 drafts.push({ code: 'COMPONENT_SEALED', params: { part: component.name }, jointId: null });
@@ -422,7 +428,7 @@ export async function buildPieces(ws: Workspace, profile: PrinterProfile, input:
     const bounds = meshBounds(item.mesh);
     const material: MaterialId | null = item.object.material ?? null;
     const info: PieceInfo = {
-      number, name: pieceName(item.main, item.parts.length), objectId: item.object.id, objectName: item.object.model.name, material,
+      number, name: pieceName(item.main, item.parts.length, lang), objectId: item.object.id, objectName: item.object.model.name, material,
       count: 1, sizeMm: { x: bounds.max[0] - bounds.min[0], y: bounds.max[1] - bounds.min[1], z: bounds.max[2] - bounds.min[2] },
       volumeMm3: meshVolume(item.mesh), file: `stl/${number}-${item.main.id}.stl`, partNames: item.parts.map(part => part.name),
     };
@@ -439,7 +445,7 @@ export async function buildPieces(ws: Workspace, profile: PrinterProfile, input:
     for (const draft of item.drafts) {
       const finding: ExportFinding = {
         severity: EXPORT_SEVERITY[draft.code], code: draft.code, source: 'export',
-        message: exportMessage(draft.code, { ...draft.params, piece: target.name }),
+        message: exportMessage(draft.code, { ...draft.params, piece: target.name }, lang),
         jointId: draft.jointId, step: draft.jointId ? steps.get(draft.jointId) ?? null : null, piece: target.number,
       };
       const id = `${finding.code}|${finding.piece}|${finding.message}`;
@@ -454,6 +460,6 @@ export async function buildPieces(ws: Workspace, profile: PrinterProfile, input:
 }
 
 /** 「{main part name}」, or 「{main part name}（含 n 個零件）」 for a fused piece. */
-function pieceName(main: Part, count: number): string {
-  return count > 1 ? `${main.name}（含 ${count} 個零件）` : main.name;
+function pieceName(main: Part, count: number, lang: Lang): string {
+  return count > 1 ? EXPORT_TEXT[lang].piece.fused({ name: main.name, n: count }) : main.name;
 }

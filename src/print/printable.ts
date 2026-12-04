@@ -213,7 +213,7 @@ export async function printablePart(
     if (solids.bosses.length > 0) solid = own.keep(Manifold.union([solid, ...solids.bosses]));
     // One batch subtraction: the first solid minus every hole.
     if (solids.holes.length > 0) solid = own.keep(Manifold.difference([solid, ...solids.holes]));
-    if (solid.status() !== 'NoError' || solid.isEmpty()) throw new Error('無法產生列印件。');
+    if (solid.status() !== 'NoError' || solid.isEmpty()) throw new Error('Could not make the print piece.');
     const left = new Set(solids.skipped.map(item => item.featureId));
     return { mesh: meshOf(solid), applied: features.filter(feature => !left.has(feature.id)).map(feature => feature.id), skipped: solids.skipped };
   } finally {

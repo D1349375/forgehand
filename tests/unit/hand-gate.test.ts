@@ -61,16 +61,16 @@ describe('speedStep', () => {
 describe('handStatus', () => {
   const full: Gate = { level: 'full', reason: null };
   const base: { tracker: TrackerStatus; gate: Gate; cancelledAt: number | null; now: number; handSeen: boolean } = { tracker: 'ready', gate: full, cancelledAt: null, now: 10_000, handSeen: false };
-  const state = (patch: Partial<typeof base>) => handStatus({ ...base, ...patch }).state;
+  const state = (patch: Partial<typeof base>) => handStatus({ ...base, ...patch }, 'zh-TW').state;
 
   it('writes the texts of requirement 43', () => {
-    expect(handStatus({ ...base, tracker: 'loading' }).text).toBe('正在載入手部追蹤模型（第一次約 20–30 秒）。');
-    expect(handStatus({ ...base, tracker: 'load-error' }).text).toBe('手部追蹤無法使用，仍可用滑鼠操作。');
-    expect(handStatus({ ...base, gate: { level: 'off', reason: 'slow' } }).text).toBe('這台電腦的手部追蹤太慢，手勢已停用；骨架仍會顯示，請用滑鼠操作。');
-    expect(handStatus({ ...base, gate: { level: 'view-only', reason: 'agent' } }).text).toBe('代理執行中，手勢只能轉動視角。');
-    expect(handStatus({ ...base, gate: { level: 'view-only', reason: 'exploded' } }).text).toBe('爆炸圖開啟中，手勢只能轉動視角；收回後即可抓取零件。');
-    expect(handStatus({ ...base, cancelledAt: 9_000 }).text).toBe('手部追蹤中斷，已取消這次移動。');
-    expect(handStatus(base).text).toBe('把手舉到鏡頭前：捏住零件可移動，捏住空白處可轉動視角。');
+    expect(handStatus({ ...base, tracker: 'loading' }, 'zh-TW').text).toBe('正在載入手部追蹤模型（第一次約 20–30 秒）。');
+    expect(handStatus({ ...base, tracker: 'load-error' }, 'zh-TW').text).toBe('手部追蹤無法使用，仍可用滑鼠操作。');
+    expect(handStatus({ ...base, gate: { level: 'off', reason: 'slow' } }, 'zh-TW').text).toBe('這台電腦的手部追蹤太慢，手勢已停用；骨架仍會顯示，請用滑鼠操作。');
+    expect(handStatus({ ...base, gate: { level: 'view-only', reason: 'agent' } }, 'zh-TW').text).toBe('代理執行中，手勢只能轉動視角。');
+    expect(handStatus({ ...base, gate: { level: 'view-only', reason: 'exploded' } }, 'zh-TW').text).toBe('爆炸圖開啟中，手勢只能轉動視角；收回後即可抓取零件。');
+    expect(handStatus({ ...base, cancelledAt: 9_000 }, 'zh-TW').text).toBe('手部追蹤中斷，已取消這次移動。');
+    expect(handStatus(base, 'zh-TW').text).toBe('把手舉到鏡頭前：捏住零件可移動，捏住空白處可轉動視角。');
   });
   it('maps every tracker status and gate reason to its state', () => {
     expect(state({ tracker: 'off' })).toBe('loading');
@@ -83,8 +83,8 @@ describe('handStatus', () => {
     expect(state({})).toBe('hint');
   });
   it('shows nothing during try-on, and nothing once a hand has been seen and nothing applies', () => {
-    expect(handStatus({ ...base, gate: { level: 'off', reason: 'try-on' } })).toEqual({ state: 'hidden', text: '' });
-    expect(handStatus({ ...base, handSeen: true })).toEqual({ state: 'hidden', text: '' });
+    expect(handStatus({ ...base, gate: { level: 'off', reason: 'try-on' } }, 'zh-TW')).toEqual({ state: 'hidden', text: '' });
+    expect(handStatus({ ...base, handSeen: true }, 'zh-TW')).toEqual({ state: 'hidden', text: '' });
   });
   it('follows the priority loading, error, slow, agent, exploded, cancelled, hint', () => {
     const slow: Gate = { level: 'off', reason: 'slow' };
@@ -106,20 +106,20 @@ describe('handStatus', () => {
 
 describe('trackingDebugLine', () => {
   it('shows the delegate, the rate, the inference time, the hands and the pinch distance per hand', () => {
-    expect(trackingDebugLine({ delegate: 'GPU', fps: 22.4, inferenceMs: 48.2, hands: 2, pinchMm: [24.3, 61] }))
+    expect(trackingDebugLine({ delegate: 'GPU', fps: 22.4, inferenceMs: 48.2, hands: 2, pinchMm: [24.3, 61] }, 'zh-TW'))
       .toBe('GPU · 每秒 22 幀 · 辨識 48 ms · 2 隻手 · 捏合 24／61 mm');
   });
   it('writes a dash for what is not known yet', () => {
-    expect(trackingDebugLine({ delegate: null, fps: null, inferenceMs: null, hands: 0, pinchMm: [] }))
+    expect(trackingDebugLine({ delegate: null, fps: null, inferenceMs: null, hands: 0, pinchMm: [] }, 'zh-TW'))
       .toBe('— · 每秒 — 幀 · 辨識 — ms · 0 隻手');
-    expect(trackingDebugLine({ delegate: 'CPU', fps: 8, inferenceMs: 120, hands: 1, pinchMm: [null] }))
+    expect(trackingDebugLine({ delegate: 'CPU', fps: 8, inferenceMs: 120, hands: 1, pinchMm: [null] }, 'zh-TW'))
       .toBe('CPU · 每秒 8 幀 · 辨識 120 ms · 1 隻手 · 捏合 — mm');
   });
   it('shows the loss threshold only when it is overridden', () => {
     const base = { delegate: 'GPU' as const, fps: 22, inferenceMs: 48, hands: 1, pinchMm: [] };
-    expect(trackingDebugLine({ ...base, lossMs: 2000 })).toBe('GPU · 每秒 22 幀 · 辨識 48 ms · 1 隻手 · 遺失門檻 2000 ms');
-    expect(trackingDebugLine({ ...base, lossMs: null })).not.toContain('遺失門檻');
-    expect(trackingDebugLine(base)).not.toContain('遺失門檻');
+    expect(trackingDebugLine({ ...base, lossMs: 2000 }, 'zh-TW')).toBe('GPU · 每秒 22 幀 · 辨識 48 ms · 1 隻手 · 遺失門檻 2000 ms');
+    expect(trackingDebugLine({ ...base, lossMs: null }, 'zh-TW')).not.toContain('遺失門檻');
+    expect(trackingDebugLine(base, 'zh-TW')).not.toContain('遺失門檻');
   });
 });
 
@@ -173,17 +173,17 @@ describe('the default speed gate (Task 10)', () => {
 
 describe('trackingDebugLine pinch thresholds (Task 10)', () => {
   it('shows the engage and release thresholds in mm, so the next webcam test can read them', () => {
-    expect(trackingDebugLine({ delegate: 'GPU', fps: 9, inferenceMs: 80, hands: 1, pinchMm: [26], pinchThresholdsMm: { engage: PINCH_ENGAGE_M * 1000, release: PINCH_RELEASE_M * 1000 } }))
+    expect(trackingDebugLine({ delegate: 'GPU', fps: 9, inferenceMs: 80, hands: 1, pinchMm: [26], pinchThresholdsMm: { engage: PINCH_ENGAGE_M * 1000, release: PINCH_RELEASE_M * 1000 } }, 'zh-TW'))
       .toBe('GPU · 每秒 9 幀 · 辨識 80 ms · 1 隻手 · 捏合 26 mm · 捏合門檻 40／55 mm');
   });
   it('leaves the line as it was without thresholds', () => {
-    expect(trackingDebugLine({ delegate: 'GPU', fps: 9, inferenceMs: 80, hands: 0, pinchMm: [] })).not.toContain('門檻');
+    expect(trackingDebugLine({ delegate: 'GPU', fps: 9, inferenceMs: 80, hands: 0, pinchMm: [] }, 'zh-TW')).not.toContain('門檻');
   });
 });
 
 describe('trackingDebugLine threshold', () => {
   it('shows the active speed threshold when given', () => {
-    expect(trackingDebugLine({ delegate: 'GPU', fps: 22, inferenceMs: 48, hands: 0, pinchMm: [], minFps: 0 })).toBe('GPU · 每秒 22 幀 · 辨識 48 ms · 0 隻手 · 速度門檻 0 幀');
+    expect(trackingDebugLine({ delegate: 'GPU', fps: 22, inferenceMs: 48, hands: 0, pinchMm: [], minFps: 0 }, 'zh-TW')).toBe('GPU · 每秒 22 幀 · 辨識 48 ms · 0 隻手 · 速度門檻 0 幀');
   });
 });
 describe('parseLossMs (?hands-loss-ms)', () => {

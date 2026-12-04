@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { SceneHandle } from '../scene/SceneViewport';
+import { useLang } from '../i18n/LanguageProvider';
 import { CANCEL_NOTICE_MS, FIST_ENABLED } from './constants';
 import { HandController, type HandPort } from './controller';
 import type { Gate } from './gate';
@@ -56,6 +57,7 @@ export function useHandControl(input: {
   sameAssembly?: (a: string, b: string) => boolean;
 }): { status: { state: HandStatusState; text: string }; debug: RefObject<HandDebugNumbers> } {
   const { source, tracker, enabled, gate, videoRef, overlayRef, objectCount, sceneRef, lossMs = null } = input;
+  const { lang } = useLang();
   const [handSeen, setHandSeen] = useState(false);
   /** When hand tracking was lost during a drag and the part went back; the notice shows for CANCEL_NOTICE_MS. */
   const [cancelledAt, setCancelledAt] = useState<number | null>(null);
@@ -89,6 +91,8 @@ export function useHandControl(input: {
   }, [sceneRef, videoRef, lossMs]);
   useEffect(() => { controller.setGate(gate); }, [controller, gate.level, gate.reason]);
   useEffect(() => { controller.setObjectCount(objectCount); }, [controller, objectCount]);
+  // A language switch changes the badges from the next frame on (english-ui R40); the controller keeps its session.
+  useEffect(() => { controller.setLang(lang); }, [controller, lang]);
   useEffect(() => {
     if (!enabled) return;
     let noticeTimer = 0;
@@ -143,9 +147,9 @@ export function useHandControl(input: {
   }, [controller, source, enabled, videoRef, overlayRef]);
   const status = useMemo(
     () => (enabled
-      ? handStatus({ tracker, gate: { level: gate.level, reason: gate.reason }, cancelledAt, now: cancelledAt ?? 0, handSeen, fistEnabled: FIST_ENABLED })
+      ? handStatus({ tracker, gate: { level: gate.level, reason: gate.reason }, cancelledAt, now: cancelledAt ?? 0, handSeen, fistEnabled: FIST_ENABLED }, lang)
       : { state: 'hidden' as const, text: '' }),
-    [enabled, tracker, gate.level, gate.reason, handSeen, cancelledAt],
+    [enabled, tracker, gate.level, gate.reason, handSeen, cancelledAt, lang],
   );
   return { status, debug };
 }

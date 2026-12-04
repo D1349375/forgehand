@@ -113,9 +113,10 @@ function browserStorage(): Storage | null {
 }
 
 /** The notice suffix of a change that also removed joints (a deleted object, a part or face that is gone). */
-function cascadeNotice(before: Workspace, after: Workspace): string {
+function cascadeNotice(before: Workspace, after: Workspace): (lang: Lang) => string {
   const removed = jointsRemovedBy(before, after);
-  return removed > 0 ? JOINT_NOTICES.cascade(removed) : '';
+  // English sentences are joined with a space; the Chinese sentence follows its text directly.
+  return lang => (removed > 0 ? `${lang === 'en' ? ' ' : ''}${JOINT_NOTICES.cascade(removed, lang)}` : '');
 }
 
 export default function App() {
@@ -326,9 +327,9 @@ export default function App() {
   const kit = useMemo(() => buildKit(workspace, printer), [workspace.objects, workspace.joints, printer]);
   /** The joint whose card is open; a card whose joint is gone closes. */
   const cardJointId = openJointId && workspace.joints.some(joint => joint.id === openJointId) ? openJointId : null;
-  const jointRowList = useMemo(() => jointRows(workspace, kit.findings), [workspace.objects, workspace.joints, kit]);
+  const jointRowList = useMemo(() => jointRows(workspace, kit.findings, lang), [workspace.objects, workspace.joints, kit, lang]);
   const recommendations = useMemo(() => cardJointId ? recommendJoint(workspace, cardJointId, printer) : [], [workspace.objects, workspace.joints, printer, cardJointId]);
-  const cardModel = useMemo(() => cardJointId ? jointCardModel(workspace, cardJointId, kit, recommendations) : null, [workspace.objects, workspace.joints, kit, recommendations, cardJointId]);
+  const cardModel = useMemo(() => cardJointId ? jointCardModel(workspace, cardJointId, kit, recommendations, lang) : null, [workspace.objects, workspace.joints, kit, recommendations, cardJointId, lang]);
   const marks = useMemo(() => computeMarks(workspace, kit, cardJointId), [workspace.objects, workspace.joints, kit, cardJointId]);
   /** While a mouse join shows its preview: side b's assembly at the aligned pose, the two faces glowing and the 可以接合 cue. */
   const joinPreview = useMemo<JoinPreview | null>(() => {
@@ -582,7 +583,7 @@ export default function App() {
       setEditSummary({ changes: describeChanges(target.model, model, changes, lang), explanation: plan.explanation });
       setInstruction('');
       const suffix = cascadeNotice(before, edited);
-      setMessage(ui(l => APP_TEXT[l].notice.editApplied + suffix));
+      setMessage(ui(l => APP_TEXT[l].notice.editApplied + suffix(l)));
     } catch (cause) {
       setConflict(null);
       const reason = cause instanceof EditError ? { code: cause.code, params: cause.params } : null;
@@ -658,12 +659,12 @@ export default function App() {
         return;
       }
       const suffix = cascadeNotice(before, after);
-      setMessage(ui(l => PULL_OUT_MESSAGE[l].agentPulledOut({ name }) + suffix));
+      setMessage(ui(l => PULL_OUT_MESSAGE[l].agentPulledOut({ name }) + suffix(l)));
       return;
     }
     if (after.objects.length > before.objects.length) { setMode('edit'); setMessage(ui(l => APP_TEXT[l].notice.agentCreated)); }
-    else if (after.objects.length < before.objects.length) { const suffix = cascadeNotice(before, after); setMessage(ui(l => APP_TEXT[l].notice.agentDeleted + suffix)); }
-    else if (built) { const suffix = cascadeNotice(before, after); setMessage(ui(l => APP_TEXT[l].notice.agentModified + suffix)); }
+    else if (after.objects.length < before.objects.length) { const suffix = cascadeNotice(before, after); setMessage(ui(l => APP_TEXT[l].notice.agentDeleted + suffix(l))); }
+    else if (built) { const suffix = cascadeNotice(before, after); setMessage(ui(l => APP_TEXT[l].notice.agentModified + suffix(l))); }
     else if (after.joints.some(joint => !before.joints.some(old => old.id === joint.id))) {
       // A joint the agent created: open its card, as a mouse join does.
       setOpenJointId(after.joints.find(joint => !before.joints.some(old => old.id === joint.id))!.id); setCardError(null);
@@ -686,7 +687,7 @@ export default function App() {
       timingRef.current = null;
       store.dispatch({ type: 'commit', next: after });
       const suffix = cascadeNotice(before, after);
-      setMessage(ui(l => label.render(l) + suffix));
+      setMessage(ui(l => label.render(l) + suffix(l)));
       return true;
     } catch {
       // The validator's own text is not shown (R46): the fixed sentence says what happened.
@@ -741,7 +742,7 @@ export default function App() {
       setEditSummary(null); setAdjustError(null);
       store.dispatch({ type: 'commit', next });
       const suffix = cascadeNotice(before, next);
-      setMessage(ui(l => label.render(l) + suffix));
+      setMessage(ui(l => label.render(l) + suffix(l)));
     } catch (cause) {
       // A rejected name gets its own message; any other error gets the fixed sentence, never its own text (R46).
       setObjectError(cause instanceof WorkspaceError ? ui(l => APP_TEXT[l].errors.objectInvalid)
@@ -753,7 +754,7 @@ export default function App() {
   /** An object that is joined to others moves with its whole assembly (one undo step); the notice says how many others moved. */
   const moveObject = (id: string, patch: { position?: ObjectTransform['position']; rotation?: ObjectTransform['rotation'] }) => {
     const others = assemblyOf(store.current(), id).length - 1;
-    commitObjectChange(ws => setTransform(ws, id, patch), others > 0 ? ui(() => JOINT_NOTICES.assemblyMoved(others)) : ui(l => APP_TEXT[l].notice.objectMoved));
+    commitObjectChange(ws => setTransform(ws, id, patch), others > 0 ? ui(l => JOINT_NOTICES.assemblyMoved(others, l)) : ui(l => APP_TEXT[l].notice.objectMoved));
   };
   const deleteObject = (id: string) => commitObjectChange(ws => removeObject(ws, id), ui(l => APP_TEXT[l].notice.objectDeleted));
   function setExplodeAmount(amount: number) {
@@ -797,8 +798,8 @@ export default function App() {
         const next = joinObjects(before, { moves, joint });
         store.dispatch({ type: 'commit', next });
         setOpenJointId(joint.id);
-        const names = jointSideNames(next, joint);
-        setMessage(ui(() => JOINT_NOTICES.joined(names.a, names.b)));
+        const names = jointSideNames(next, joint, lang);
+        setMessage(ui(l => JOINT_NOTICES.joined(names.a, names.b, l)));
         return true;
       }
       if (moves.length === 0) return false;
@@ -806,7 +807,7 @@ export default function App() {
       if (next === before) return false;
       store.dispatch({ type: 'commit', next });
       const others = moves.reduce((count, move) => count + assemblyOf(before, move.objectId).length - 1, 0);
-      setMessage(others > 0 ? ui(() => JOINT_NOTICES.assemblyMoved(others)) : ui(l => APP_TEXT[l].notice.objectMoved));
+      setMessage(others > 0 ? ui(l => JOINT_NOTICES.assemblyMoved(others, l)) : ui(l => APP_TEXT[l].notice.objectMoved));
       return true;
     } catch (cause) {
       setObjectError(cause instanceof WorkspaceError ? ui(l => APP_TEXT[l].errors.objectInvalid) : ui(l => APP_TEXT[l].errors.objectFailed));
@@ -863,7 +864,7 @@ export default function App() {
   }
 
   function stepMouseJoin(event: MouseJoinEvent) {
-    const result = mouseJoinStep(mouseJoinRef.current, event, store.current());
+    const result = mouseJoinStep(mouseJoinRef.current, event, store.current(), lang);
     if (result.state !== mouseJoinRef.current) { mouseJoinRef.current = result.state; setMouseJoin(result.state); }
     setMouseNotice(result.notice ?? '');
   }
@@ -886,14 +887,14 @@ export default function App() {
       mouseJoinRef.current = { step: 'off' }; setMouseJoin({ step: 'off' }); setMouseNotice('');
       store.dispatch({ type: 'commit', next });
       setOpenJointId(joint.id);
-      const names = jointSideNames(next, joint);
-      setMessage(ui(() => JOINT_NOTICES.joined(names.a, names.b)));
+      const names = jointSideNames(next, joint, lang);
+      setMessage(ui(l => JOINT_NOTICES.joined(names.a, names.b, l)));
     } catch (cause) {
-      setJointError(cause instanceof WorkspaceError ? ui(l => workspaceErrorText(cause.code, l)) : ui(() => JOINT_NOTICES.rejected));
+      setJointError(cause instanceof WorkspaceError ? ui(l => workspaceErrorText(cause.code, l)) : ui(l => JOINT_NOTICES.rejected(l)));
     }
   }
   /** One joint change: one commit and a notice, with the cascade suffix when it removed joints. A rejected change is reported through `report`. */
-  function commitJointChange(change: (before: Workspace) => Workspace, label: string, report: (message: UiText | null) => void): boolean {
+  function commitJointChange(change: (before: Workspace) => Workspace, label: (lang: Lang) => string, report: (message: UiText | null) => void): boolean {
     if (agentActive) return false;
     const before = store.current();
     try {
@@ -903,14 +904,14 @@ export default function App() {
       setEditSummary(null); setAdjustError(null);
       store.dispatch({ type: 'commit', next });
       const suffix = cascadeNotice(before, next);
-      setMessage(ui(() => label + suffix));
+      setMessage(ui(l => label(l) + suffix(l)));
       return true;
     } catch (cause) {
-      report(cause instanceof WorkspaceError ? ui(l => workspaceErrorText(cause.code, l)) : ui(() => JOINT_NOTICES.rejected));
+      report(cause instanceof WorkspaceError ? ui(l => workspaceErrorText(cause.code, l)) : ui(l => JOINT_NOTICES.rejected(l)));
       return false;
     }
   }
-  function changeJoint(id: string, patchFor: (ws: Workspace, joint: Joint) => JointPatch, label: string) {
+  function changeJoint(id: string, patchFor: (ws: Workspace, joint: Joint) => JointPatch, label: (lang: Lang) => string) {
     commitJointChange(ws => {
       const joint = ws.joints.find(candidate => candidate.id === id);
       if (!joint) throw new WorkspaceError('UNKNOWN_JOINT');
@@ -920,7 +921,7 @@ export default function App() {
   function removeJointById(id: string) {
     if (commitJointChange(ws => removeJoint(ws, id), JOINT_NOTICES.removed, setCardError)) setOpenJointId(null);
   }
-  const setObjectMaterial = (id: string, material: MaterialId | null) => commitObjectChange(ws => setMaterial(ws, id, material), ui(() => JOINT_NOTICES.material));
+  const setObjectMaterial = (id: string, material: MaterialId | null) => commitObjectChange(ws => setMaterial(ws, id, material), ui(l => JOINT_NOTICES.material(l)));
   function changeDetailMode(next: DetailMode) {
     setDetailMode(next);
     saveDetailMode(browserStorage(), next);
@@ -954,7 +955,7 @@ export default function App() {
     } catch {
       if (request !== printPreviewRequest.current) return;
       setPrintPreview(null);
-      setCardError(ui(() => JOINT_NOTICES.previewFailed));
+      setCardError(ui(l => JOINT_NOTICES.previewFailed(l)));
     }
   }
   const previewState: PrintPreviewState | null = printPreview ? { objectId: printPreview.objectId, partId: printPreview.partId, status: printPreview.status } : null;

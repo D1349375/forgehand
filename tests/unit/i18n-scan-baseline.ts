@@ -23,18 +23,4 @@
  */
 export const SCAN_BASELINE: Readonly<Record<string, number>> = Object.freeze({
   'index.html': 2,
-  'src/export/ExportDialog.tsx': 16,
-  'src/export/bom.ts': 25,
-  'src/export/dialog-model.ts': 5,
-  'src/export/findings.ts': 13,
-  'src/export/pieces.ts': 2,
-  'src/export/prepare.ts': 2,
-  'src/export/sheet.ts': 18,
-  'src/hands/text.ts': 34,
-  'src/joints/JointCard.tsx': 22,
-  'src/joints/JointPanel.tsx': 9,
-  'src/joints/PrinterPanel.tsx': 8,
-  'src/joints/card-model.ts': 13,
-  'src/joints/labels.ts': 32,
-  'src/print/printable.ts': 1,
-});
+                });
