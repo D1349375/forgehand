@@ -17,7 +17,7 @@ Kiro's native checklist, so the IDE shows **Start task** on each task. Each item
   - Write comments without backslash escapes such as `\t`, `\f` or `\b` (they turn into control characters).
   - Write the final report in Traditional Chinese, in plain words.
   - _Requirements: R2–R9, R19, R23, R25, R44, R48, R59_
-- [ ] 3. Shared and server strings
+- [x] 3. Shared and server strings
   - Full instructions: the "Task 3" section below.
 - [ ] 4. Workbench strings and switch behaviour
   - Full instructions: the "Task 4" section below.
@@ -142,7 +142,7 @@ The language becomes real: the provider is mounted, the switch exists (hidden un
 
 ## Task 3 — Shared and server strings
 
-`[~]` (part a, shared/, done 2026-12-04; part b, server/, next) · P0 · Requirements: R13 (shared part), R20–R22, R24, R26, R27 (server), R32, R37, R45, R46 (server), R55, R57, R59
+`[x]` (part a, shared/, done 2026-12-04; part b, server/, done) · P0 · Requirements: R13 (shared part), R20–R22, R24, R26, R27 (server), R32, R37, R45, R46 (server), R55, R57, R59
 
 Every string in `shared/` and `server/` moves into tables with English next to it: joint findings and reasons, face, material and standard-part labels, kit notes, workspace, edit and model errors, the export summary, the demo model, every sanitized server error, every tool display name and summary, and the agent's snapshot. Rules return codes; text is rendered at the edge.
 

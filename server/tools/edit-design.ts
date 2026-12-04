@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import type { EditDesignDetail, StateChange } from '../../shared/agent';
 import { applyEditPlan, describeChanges, EditError, validateEditPlan, type EditPlan } from '../../shared/edit';
-import { editTask } from '../provider';
+import { editTask, errorText } from '../provider';
+import { toolLabel, TOOL_TEXT } from '../i18n/tools';
 import { checkedChange, detailOf, fail, isToolResult, langOf, ok, OptionalObjectIdSchema, requireRun, resolveTarget, switchTo } from './helpers';
 import { defineTool } from './registry';
 
@@ -13,7 +14,7 @@ import { defineTool } from './registry';
  */
 export const editDesign = defineTool({
   name: 'edit_design',
-  label: '修改設計',
+  label: toolLabel('editDesign'),
   category: 'design',
   description: 'applies a text edit instruction to an object (objectId, default: the active object) and makes it active. Returns applied/clarify/unsupported. Returns UNKNOWN_OBJECT for an unknown objectId and NO_MODEL if the workspace is empty.',
   args: z.strictObject({ instruction: z.string().trim().min(1).max(4000), objectId: OptionalObjectIdSchema }),
@@ -21,18 +22,19 @@ export const editDesign = defineTool({
   scope: 'project',
   effects: 'writes-scene',
   async run({ instruction, objectId }, { state, provider }, signal) {
+    const lang = langOf(state);
     const target = resolveTarget(state, 'edit_design', objectId);
     if (isToolResult(target)) return target;
     const run = requireRun(provider);
     const { selection } = state.workspace;
     // Only a selection inside the target object is meaningful to the edit.
     const selectedPartIds = selection.objectId === target.id ? selection.partIds : [];
-    const planRaw = await run(editTask(target.model, instruction, selectedPartIds, langOf(state), { detail: detailOf(state) }), signal);
+    const planRaw = await run(editTask(target.model, instruction, selectedPartIds, lang, { detail: detailOf(state) }), signal);
     let plan: EditPlan;
     try {
       plan = validateEditPlan(planRaw);
     } catch (error) {
-      if (error instanceof EditError) return fail('edit_design', 'INVALID_EDIT', error.message);
+      if (error instanceof EditError) return fail('edit_design', 'INVALID_EDIT', errorText(error, lang));
       throw error;
     }
     if (plan.status !== 'applied') {
@@ -59,9 +61,10 @@ export const editDesign = defineTool({
       };
       const rejected = checkedChange(state, 'edit_design', change);
       if (rejected) return rejected;
-      return ok('edit_design', `已修改：${describeChanges(target.model, model, changes, 'zh-TW')}`, detail, change);
+      const summary = TOOL_TEXT[lang].edit.changed({ changes: describeChanges(target.model, model, changes, lang) });
+      return ok('edit_design', summary, detail, change);
     } catch (error) {
-      if (error instanceof EditError) return fail('edit_design', 'INVALID_EDIT', error.message);
+      if (error instanceof EditError) return fail('edit_design', 'INVALID_EDIT', errorText(error, lang));
       throw error;
     }
   },

@@ -71,7 +71,8 @@ export function createVoiceService(options: VoiceServiceOptions = {}): VoiceServ
   /** Start times of accepted creations in the last minute (requirement 8). */
   const accepted: number[] = [];
 
-  const fail = (code: VoiceErrorCode, lang: Lang, status: number = VOICE_ERROR_STATUS[code]): VoiceError =>
+  // DAILY_LIMIT is answered by the route from the deploy texts, never raised here.
+  const fail = (code: Exclude<VoiceErrorCode, 'DAILY_LIMIT'>, lang: Lang, status: number = VOICE_ERROR_STATUS[code]): VoiceError =>
     new VoiceError(code, status, VOICE_ERRORS[lang][code]);
 
   async function upstream(sdp: string, lang: Lang, signal: AbortSignal | undefined): Promise<VoiceSessionResponse> {

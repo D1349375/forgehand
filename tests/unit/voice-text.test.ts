@@ -38,7 +38,7 @@ describe('VOICE_TEXT', () => {
   it('has a sentence for every message code', () => {
     const codes: Record<VoiceMessageCode, true> = {
       not_configured: true, no_access: true, limit: true, busy: true, mic_denied: true, mic_missing: true,
-      unsupported: true, connect_timeout: true, unavailable: true, connection_lost: true, service_error: true,
+      unsupported: true, connect_timeout: true, unavailable: true, connection_lost: true, service_error: true, daily_limit: true,
       stopped_idle: true, stopped_cap: true, run_cancelled: true,
     };
     expect(Object.keys(zh.messages).sort()).toEqual(Object.keys(codes).sort());

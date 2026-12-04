@@ -67,8 +67,8 @@ export async function createClaudeCodeProvider(options: ClaudeOptions = {}): Pro
   const requested = options.model?.trim() || DEFAULT_CLAUDE_MODEL;
   let model = requested;
   const run = async <T>(task: ModelTask<T>, signal: AbortSignal): Promise<T> => {
-      if (!available.installed) throw new GenerationError('CLI_UNAVAILABLE', '找不到可用的 Claude Code CLI。請先安裝，或設定 CLAUDE_CLI_PATH 指向 claude.exe。', 503);
-      if (!available.loggedIn) throw new GenerationError('CLI_NOT_LOGGED_IN', 'Claude Code CLI 尚未登入。請在終端機執行 claude auth login，再重新啟動工作台。', 503);
+      if (!available.installed) throw new GenerationError('CLI_UNAVAILABLE', { key: 'CLAUDE_NOT_FOUND' }, 503);
+      if (!available.loggedIn) throw new GenerationError('CLI_NOT_LOGGED_IN', { key: 'CLAUDE_NOT_LOGGED_IN' }, 503);
       // An empty, isolated working directory: no project CLAUDE.md, settings or
       // files are visible to the model, and nothing is left behind afterwards.
       const temporary = await mkdtemp(path.join(tmpdir(), 'forgehand-model-'));
@@ -91,15 +91,15 @@ export async function createClaudeCodeProvider(options: ClaudeOptions = {}): Pro
         // diagnostics never leave this function.
         const reported = parsed?.modelUsage ? Object.keys(parsed.modelUsage).find(name => /^[a-zA-Z0-9._:/-]{1,100}$/.test(name)) : undefined;
         if (reported) model = reported;
-        if (!parsed || parsed.type !== 'result') throw new GenerationError('CLI_FAILED', 'Claude Code CLI 無法完成生成。請確認登入、網路與所選模型後重試。');
+        if (!parsed || parsed.type !== 'result') throw new GenerationError('CLI_FAILED', { key: 'CLAUDE_GENERATION_FAILED' });
         if (parsed.is_error || parsed.subtype !== 'success') {
-          if (parsed.api_error_status === 429) throw new GenerationError('RATE_LIMITED', 'Claude Code CLI 暫時達到用量或頻率限制，請稍後重試。', 429);
-          if (parsed.api_error_status === 401 || parsed.api_error_status === 403) throw new GenerationError('AUTH_FAILED', 'Claude Code CLI 驗證失敗。請重新登入後重試。');
-          if (parsed.subtype === 'error_max_budget_usd') throw new GenerationError('BUDGET_LIMIT', '這次生成超過單次費用上限，請簡化描述後重試。');
-          throw new GenerationError('CLI_FAILED', 'Claude Code CLI 無法完成生成。請確認登入、網路與所選模型後重試。');
+          if (parsed.api_error_status === 429) throw new GenerationError('RATE_LIMITED', { key: 'CLAUDE_RATE_LIMITED' }, 429);
+          if (parsed.api_error_status === 401 || parsed.api_error_status === 403) throw new GenerationError('AUTH_FAILED', { key: 'CLAUDE_AUTH_FAILED' });
+          if (parsed.subtype === 'error_max_budget_usd') throw new GenerationError('BUDGET_LIMIT', { key: 'CLAUDE_BUDGET_LIMIT' });
+          throw new GenerationError('CLI_FAILED', { key: 'CLAUDE_GENERATION_FAILED' });
         }
         try { return task.parse(parsed.structured_output); }
-        catch { throw new GenerationError('INVALID_MODEL', 'Claude Code CLI 模型資料未通過驗證，上一個成功模型會保留。'); }
+        catch { throw new GenerationError('INVALID_MODEL', { key: 'CLAUDE_MODEL_DATA_INVALID_KEEP' }); }
       } catch (error) {
         if (error instanceof GenerationError && error.code === 'CLI_TERMINATION_FAILED') cleanupSafe = false;
         throw error;

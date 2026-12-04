@@ -16,9 +16,15 @@ const STRICT: boolean = false;
 
 /**
  * Lines that may keep Chinese text, as exact `file` + `substring` pairs, each with a one-line reason.
- * Expected to stay empty: internal texts are English (R57).
+ * Internal texts are English (R57). The one entry is the edit rule's Chinese words for "this" (R23).
  */
-export const SCAN_ALLOWED: readonly { file: string; substring: string; reason: string }[] = [];
+export const SCAN_ALLOWED: readonly { file: string; substring: string; reason: string }[] = [
+  {
+    file: 'server/provider.ts',
+    substring: '"這個", "它", "這些"',
+    reason: 'english-ui R23: the edit rule keeps the Chinese words for "this" in both languages, because a user may type either.',
+  },
+];
 
 export interface StrayLine { file: string; line: number; text: string }
 

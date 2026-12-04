@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import type { ToolResult } from '../../shared/agent';
+import { LANGS } from '../../shared/i18n/lang';
+import type { Localized } from '../../shared/i18n/define';
 import type { AgentWorkingState } from '../agent-tools';
 import type { ModelProvider } from '../provider';
 
@@ -27,8 +29,8 @@ export interface ToolContext {
 
 export interface ToolDefinition<TArgs = unknown> {
   name: string;
-  /** Short Traditional Chinese name (1–40 characters) shown in the UI instead of the tool name. */
-  label: string;
+  /** Short display name (1–40 characters) per language, shown in the UI instead of the tool name (english-ui R21). */
+  label: Localized;
   category: string;
   /** One line shown to the model after `name(args):` in the generated tool list. */
   description: string;
@@ -53,8 +55,9 @@ export function createToolRegistry(): ToolRegistry {
   return {
     defineTool(definition) {
       if (tools.has(definition.name)) throw new Error(`Tool already registered: ${definition.name}`);
-      if (definition.label.length < 1 || definition.label.length > 40) {
-        throw new Error(`Tool label must be 1-40 characters: ${definition.name}`);
+      for (const lang of LANGS) {
+        const length = definition.label[lang].length;
+        if (length < 1 || length > 40) throw new Error(`Tool label must be 1-40 characters in ${lang}: ${definition.name}`);
       }
       tools.set(definition.name, definition as ToolDefinition<unknown>);
       return definition;

@@ -9,6 +9,7 @@ export type VoiceMessageCode =
   | 'not_configured'
   | 'no_access'
   | 'limit'
+  | 'daily_limit'
   | 'busy'
   | 'mic_denied'
   | 'mic_missing'

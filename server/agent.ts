@@ -1,23 +1,24 @@
 import {
-  agentJsonSchema, UNKNOWN_TOOL_LABEL, validateAgentStep,
+  agentJsonSchema, unknownToolLabel, validateAgentStep,
   type AgentEventName, type AgentRequest, type AgentStep, type AgentTurn, type ToolResult,
 } from '../shared/agent';
 import type { Lang } from '../shared/i18n/lang';
+import { joinList, quote } from '../shared/i18n/format';
 import { checkJoints } from '../shared/joint-rules';
-import { MATERIALS } from '../shared/materials';
+import { materialLabel } from '../shared/materials';
 import { DEFAULT_PRINTER_PROFILE } from '../shared/printer';
 import { activeObject, applyWorkspaceChange, MAX_OBJECTS } from '../shared/workspace';
-import { GenerationError, type ModelProvider, type ModelTask } from './provider';
+import { errorText, GenerationError, type ModelProvider, type ModelTask } from './provider';
 import { GEOMETRY_RULES } from './provider';
 import { LANGUAGE_LINE, UI_NAMES } from './i18n/instructions';
+import { serverText } from './i18n/errors';
+import { SNAPSHOT_TEXT } from './i18n/snapshot';
+import { TOOL_TEXT } from './i18n/tools';
 import { runTool, type AgentWorkingState } from './agent-tools';
 import { argsShapeText, getTool, listTools } from './tools';
 import { detailOf, langOf } from './tools/helpers';
 import { measurementLine } from './tools/fit-to-body';
-import { DISASSEMBLY_TEXT, LOAD_TEXT, methodText, printerOf, sideText, UNKNOWN_NEED_TEXT } from './tools/joint-helpers';
-
-/** Sanitized message for a run that hit its total time limit (also used by the route's final bound). */
-export const AGENT_TIMEOUT_MESSAGE = '這次請求已逾時，請稍後重試或簡化任務。';
+import { methodText, printerOf, sideText } from './tools/joint-helpers';
 
 /** One executed tool call in compact form: no stateChange, no full ModelSpec. */
 interface Round {
@@ -57,6 +58,8 @@ export async function runAgent(
 
   // Compact round history (no full ModelSpec, no stateChange) sent to the model.
   const rounds: Round[] = [];
+  // The language of this run, for every event label and error text (english-ui R21, R20).
+  const lang = langOf(state);
 
   try {
     for (let round = 0; round < maxRounds; round++) {
@@ -74,7 +77,7 @@ export async function runAgent(
       emit('status', { note: step.note });
 
       for (const call of step.calls) {
-        emit('tool', { tool: call.tool, label: getTool(call.tool)?.label ?? UNKNOWN_TOOL_LABEL, argsJson: call.argsJson });
+        emit('tool', { tool: call.tool, label: getTool(call.tool)?.label[lang] ?? unknownToolLabel(lang), argsJson: call.argsJson });
         // runTool returns a ToolResult for local failures (bad args, NO_MODEL,
         // EditError); an abort/GenerationError propagates to the outer try-catch.
         const result = await runTool(call, state, provider, runSignal, { newObjectId, now });
@@ -95,25 +98,25 @@ export async function runAgent(
       }
     }
     // Reached maxRounds without a final reply.
-    emit('error', { message: '這次請求進行了多輪對話，但尚未完成，請調整指示或簡化任務。' });
+    emit('error', { message: serverText({ key: 'AGENT_UNFINISHED_ROUNDS' }, lang) });
     emit('done', {});
   } catch (error) {
     // Client cancel (disconnect) → emit nothing.
     if (clientSignal.aborted) return;
-    // Total-run timeout → sanitized Traditional Chinese message.
+    // Total-run timeout → sanitized message in the run's language.
     if (timeoutSignal.aborted) {
-      emit('error', { message: AGENT_TIMEOUT_MESSAGE });
+      emit('error', { message: serverText({ key: 'AGENT_TIMEOUT' }, lang) });
       emit('done', {});
       return;
     }
-    // Any other GenerationError → sanitized Traditional Chinese message.
+    // Any other GenerationError → sanitized message in the run's language.
     if (error instanceof GenerationError) {
-      emit('error', { message: error.message });
+      emit('error', { message: errorText(error, lang) });
       emit('done', {});
       return;
     }
     // Unexpected error → generic sanitized message.
-    emit('error', { message: '模型服務暫時無法完成，請稍後重試。' });
+    emit('error', { message: serverText({ key: 'AGENT_SERVICE_ERROR' }, lang) });
     emit('done', {});
   }
 }
@@ -126,7 +129,7 @@ export async function runAgent(
  */
 async function getStep(provider: ModelProvider, task: ModelTask<AgentStep>, signal: AbortSignal): Promise<AgentStep> {
   const run = provider.run;
-  if (!run) throw new GenerationError('SERVICE_ERROR', '模型服務暫時無法完成，請稍後重試。');
+  if (!run) throw new GenerationError('SERVICE_ERROR', { key: 'AGENT_SERVICE_ERROR' });
   try {
     const raw = await run(task, signal);
     return validateAgentStep(raw);
@@ -145,7 +148,7 @@ async function getStep(provider: ModelProvider, task: ModelTask<AgentStep>, sign
       const isRetryValidationFailure = retryError instanceof GenerationError && retryError.code === 'INVALID_MODEL';
       if ((retryError instanceof GenerationError && !isRetryValidationFailure) || signal.aborted) throw retryError;
       // Invalid twice → sanitized error (never leak the Zod/semantic detail).
-      throw new GenerationError('INVALID_RESPONSE', '模型回應格式無效，請稍後重試。');
+      throw new GenerationError('INVALID_RESPONSE', { key: 'AGENT_INVALID_RESPONSE' });
     }
   }
 }
@@ -159,20 +162,21 @@ async function getStep(provider: ModelProvider, task: ModelTask<AgentStep>, sign
  * when edit_design runs (inside editTask).
  */
 function agentTask(history: AgentTurn[], rounds: Round[], state: AgentWorkingState, instruction: string): ModelTask<AgentStep> {
+  const lang = langOf(state);
+  const text = SNAPSHOT_TEXT[lang];
   const snapshot = workspaceSnapshot(state);
 
-  const historyText = history.length ? history.map(turn => `使用者：${turn.instruction}\n回覆：${turn.reply}`).join('\n\n') : '';
-  const roundsText = rounds.length ? rounds.map((r, i) => {
-    const call = `工具呼叫 ${i + 1}：${r.call.tool}(${r.call.argsJson})`;
-    const result = `結果：${r.result.ok ? 'ok' : 'failed'} — ${r.result.summary}`;
-    return `${call}\n${result}`;
-  }).join('\n\n') : '';
+  const historyText = history.length ? history.map(turn => text.turn({ instruction: turn.instruction, reply: turn.reply })).join('\n\n') : '';
+  const roundsText = rounds.length ? rounds.map((r, i) => text.round({
+    n: i + 1, tool: r.call.tool, args: r.call.argsJson,
+    ok: r.result.ok ? text.resultOk : text.resultFailed, summary: r.result.summary,
+  })).join('\n\n') : '';
 
   const input = [
-    historyText && `先前對話：\n${historyText}`,
-    roundsText && `本次工具執行記錄：\n${roundsText}`,
-    `目前狀態：${snapshot}`,
-    `使用者指示：${instruction}`,
+    historyText && text.historyBlock({ text: historyText }),
+    roundsText && text.roundBlock({ text: roundsText }),
+    text.stateBlock({ snapshot }),
+    text.instructionBlock({ instruction }),
   ].filter(Boolean).join('\n\n');
 
   return {
@@ -194,21 +198,36 @@ const vectorText = ({ x, y, z }: { x: number; y: number; z: number }) => `(${num
  */
 export function workspaceSnapshot(state: AgentWorkingState): string {
   const { workspace } = state;
+  const lang = langOf(state);
+  const text = SNAPSHOT_TEXT[lang];
+  const notSet = TOOL_TEXT[lang].joint.unknownNeed;
   // The setting of the detail switch, so the agent knows it before it asks about internals (design-fidelity R22).
   const detailLine = `Detail mode setting: ${detailOf(state)}.`;
-  if (workspace.objects.length === 0) return `工作區沒有物件。\n${detailLine}`;
+  if (workspace.objects.length === 0) return `${text.noObjects}\n${detailLine}`;
   // The body-fit measurement while the user fits an object (body-fit R65, R72); absent without a wrist size.
   const measurement = measurementLine(state);
-  const lines = workspace.objects.map(object =>
-    `- ${object.id}「${object.model.name}」${object.model.parts.length} 個零件，位置 ${vectorText(object.transform.position)} m，角度 ${vectorText(object.transform.rotation)}°，材料 ${object.material ? MATERIALS[object.material].label : UNKNOWN_NEED_TEXT}${object.id === workspace.activeObjectId ? '【目前物件】' : ''}`);
+  const lines = workspace.objects.map(object => text.objectLine({
+    id: object.id,
+    name: quote(lang, object.model.name),
+    parts: object.model.parts.length,
+    position: vectorText(object.transform.position),
+    rotation: vectorText(object.transform.rotation),
+    material: object.material ? materialLabel(object.material, lang) : notSet,
+    active: object.id === workspace.activeObjectId ? text.activeMark : '',
+  }));
   const active = activeObject(workspace);
   const selected = active !== null && workspace.selection.objectId === active.id ? workspace.selection.partIds : [];
-  const activeText = active === null ? '' : `目前物件「${active.model.name}」的零件：${active.model.parts.map(part => `${part.name}(${part.id}, ${part.primitive}, ${part.color})`).join('、')}。已選取：${selected.length ? selected.join('、') : '無'}。爆炸圖程度：${Math.round(workspace.display.explode * 100)}%。`;
+  const activeText = active === null ? '' : text.activeObject({
+    name: quote(lang, active.model.name),
+    parts: joinList(lang, active.model.parts.map(part => `${part.name}(${part.id}, ${part.primitive}, ${part.color})`)),
+    selected: selected.length ? joinList(lang, selected) : text.noneSelected,
+    explode: Math.round(workspace.display.explode * 100),
+  });
   return [
-    `工作區共 ${workspace.objects.length} 個物件（上限 ${MAX_OBJECTS}）：`,
+    text.objectCount({ count: workspace.objects.length, max: MAX_OBJECTS }),
     ...lines,
     ...jointSnapshotLines(state),
-    `${activeText}試戴：${state.tryOn ? '已開啟' : '關閉'}。`,
+    `${activeText}${text.tryOn({ on: state.tryOn })}`,
     ...(measurement === null ? [] : [measurement]),
     detailLine,
   ].join('\n');
@@ -221,13 +240,24 @@ export function workspaceSnapshot(state: AgentWorkingState): string {
 function jointSnapshotLines(state: AgentWorkingState): string[] {
   const { workspace } = state;
   if (workspace.joints.length === 0) return [];
+  const lang = langOf(state);
+  const text = SNAPSHOT_TEXT[lang];
+  const tools = TOOL_TEXT[lang].joint;
   const findings = checkJoints(workspace, printerOf(state));
   return [
-    `接合 ${workspace.joints.length} 個：`,
+    text.jointCount({ count: workspace.joints.length }),
     ...workspace.joints.map(joint => {
       const problems = [...new Set((findings.get(joint.id) ?? []).filter(finding => finding.severity !== 'info').map(finding => finding.code))];
       const { load, disassembly } = joint.needs;
-      return `- ${joint.id}：${sideText(workspace, joint.a)}↔${sideText(workspace, joint.b)}，${methodText(joint.method)}，${joint.confirmed ? '已確認' : '待確認'}，負重 ${load ? LOAD_TEXT[load] : UNKNOWN_NEED_TEXT}，拆裝 ${disassembly ? DISASSEMBLY_TEXT[disassembly] : UNKNOWN_NEED_TEXT}${problems.length ? `，問題：${problems.join('、')}` : ''}`;
+      return text.jointLine({
+        id: joint.id,
+        sides: `${sideText(workspace, joint.a, lang)}↔${sideText(workspace, joint.b, lang)}`,
+        method: methodText(joint.method, lang),
+        confirmed: joint.confirmed ? text.confirmed.yes : text.confirmed.no,
+        load: load ? tools.load[load] : tools.unknownNeed,
+        disassembly: disassembly ? tools.disassembly[disassembly] : tools.unknownNeed,
+        problems: problems.length ? text.problems({ list: joinList(lang, problems) }) : '',
+      });
     }),
   ];
 }

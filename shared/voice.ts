@@ -63,6 +63,7 @@ export const VOICE_ERROR_CODES = [
   'VOICE_NO_ACCESS',
   'VOICE_LIMIT',
   'VOICE_BUSY',
+  'DAILY_LIMIT',
   'VOICE_UNAVAILABLE',
   'INVALID_REQUEST',
 ] as const;
@@ -75,6 +76,7 @@ export const VOICE_ERROR_STATUS: Readonly<Record<VoiceErrorCode, number>> = {
   VOICE_NO_ACCESS: 403,
   VOICE_LIMIT: 429,
   VOICE_BUSY: 429,
+  DAILY_LIMIT: 429,
   VOICE_UNAVAILABLE: 502,
   INVALID_REQUEST: 400,
 };

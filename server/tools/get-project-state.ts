@@ -4,8 +4,10 @@ import type { JointSummary } from '../../shared/agent';
 import type { JointSide } from '../../shared/joint';
 import { checkJoints } from '../../shared/joint-rules';
 import type { AgentWorkingState } from '../agent-tools';
+import { quote } from '../../shared/i18n/format';
+import { toolLabel, TOOL_TEXT } from '../i18n/tools';
 import { printerOf } from './joint-helpers';
-import { isToolResult, ok, OptionalObjectIdSchema, resolveTarget } from './helpers';
+import { isToolResult, langOf, ok, OptionalObjectIdSchema, resolveTarget } from './helpers';
 import { defineTool } from './registry';
 
 /** The joints in the short form of the state read: both sides with names, method, needs, confirmed flag and finding codes. */
@@ -26,7 +28,7 @@ function jointSummaries(state: AgentWorkingState): JointSummary[] {
 
 export const getProjectState = defineTool({
   name: 'get_project_state',
-  label: '檢視目前狀態',
+  label: toolLabel('getProjectState'),
   category: 'inspect',
   description: 'returns a summary of the workspace (every object with id, name, part count, placement and material, and every joint with its id, both sides, method, needs, confirmed flag and finding codes) and the parts, selection and explode amount of one object (objectId, default: the active object), plus tryOn. Only reads: it never changes the active object. Works on an empty workspace; returns UNKNOWN_OBJECT for an unknown objectId.',
   args: z.strictObject({ objectId: OptionalObjectIdSchema }),
@@ -35,6 +37,8 @@ export const getProjectState = defineTool({
   effects: 'read-only',
   async run({ objectId }, { state }) {
     const { workspace } = state;
+    const lang = langOf(state);
+    const text = TOOL_TEXT[lang].projectState;
     // An empty workspace is a valid read, unless the caller named an object in it.
     const named = objectId !== null && objectId !== undefined;
     const target = workspace.objects.length === 0 && !named ? null : resolveTarget(state, 'get_project_state', objectId);
@@ -62,8 +66,14 @@ export const getProjectState = defineTool({
       tryOn: state.tryOn,
     };
     const summary = detail.target === null || target === null
-      ? '目前沒有模型。'
-      : `工作區有 ${workspace.objects.length} 個物件。${target.id === workspace.activeObjectId ? '目前物件' : '物件'}「${target.model.name}」有 ${detail.target.parts.length} 個零件，已選取 ${detail.target.selection.length} 個。`;
+      ? text.noModel
+      : text.summary({
+        count: workspace.objects.length,
+        label: target.id === workspace.activeObjectId ? text.activeLabel : text.objectLabel,
+        name: quote(lang, target.model.name),
+        parts: detail.target.parts.length,
+        selected: detail.target.selection.length,
+      });
     return ok('get_project_state', summary, detail, null);
   },
 });

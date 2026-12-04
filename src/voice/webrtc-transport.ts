@@ -76,6 +76,7 @@ const SERVER_CODES: Readonly<Record<string, StartFailureCode>> = {
   VOICE_NOT_CONFIGURED: 'not_configured',
   VOICE_NO_ACCESS: 'no_access',
   VOICE_LIMIT: 'limit',
+  DAILY_LIMIT: 'daily_limit',
   VOICE_BUSY: 'busy',
 };
 /** A microphone error by its name. Denial and missing hardware have their own messages (requirement 32). */

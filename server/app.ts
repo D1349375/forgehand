@@ -1,17 +1,18 @@
 import express, { type ErrorRequestHandler, type Response } from 'express';
 import path from 'node:path';
 import { z } from 'zod';
-import { applyEditPlan, DetailModeSchema, EditError, EditRequestSchema, validateEditPlan, type EditPlan, type EditResult } from '../shared/edit';
+import { applyEditPlan, DetailModeSchema, EditError, editErrorText, EditRequestSchema, validateEditPlan, type EditPlan, type EditResult } from '../shared/edit';
 import { langFromHeader, type Lang } from '../shared/i18n/lang';
 import { validateDesign, validateModel, type GenerationResult, type ModelSpec } from '../shared/model';
 import { AgentRequestError, validateAgentRequest, type AgentRequest } from '../shared/agent';
 import { createEmitter, setSseHeaders, type SseEmitter } from './agent-events';
-import { AGENT_TIMEOUT_MESSAGE, runAgent } from './agent';
-import { createOpenAIProvider, designTask, editTask, GenerationError, type ModelProvider } from './provider';
+import { runAgent } from './agent';
+import { createOpenAIProvider, designTask, editTask, errorText, GenerationError, type ModelProvider } from './provider';
 import { VoiceSessionRequestSchema } from '../shared/voice';
 import { createVoiceService, VoiceError } from './voice';
 import { VOICE_ERRORS } from './i18n/voice';
 import { DEPLOY_ERRORS } from './i18n/deploy';
+import { serverText, type ServerMessageKey } from './i18n/errors';
 import { basicAuthAllows, createDailyCounter, DEFAULT_HOSTING, type HostingOptions } from './hosting';
 
 const RequestSchema = z.strictObject({
@@ -42,6 +43,8 @@ export interface AppOptions {
 
 /** The language of this request, set by the middleware of `createApp` from `Accept-Language` (english-ui R19). */
 const requestLang = (res: Response): Lang => (res.locals.lang as Lang | undefined) ?? 'zh-TW';
+/** A fixed server text for this request's language (R20). */
+const say = (res: Response, key: ServerMessageKey): string => serverText({ key }, requestLang(res));
 
 export function createApp(options: AppOptions = {}) {
   const provider = options.provider ?? createOpenAIProvider(options);
@@ -57,6 +60,12 @@ export function createApp(options: AppOptions = {}) {
   const voiceLimit = hosting.dailyVoiceLimit === undefined ? undefined : createDailyCounter(hosting.dailyVoiceLimit, clock);
   const app = express();
   app.disable('x-powered-by');
+  // The language of the request, first so that every answer below, including rejections, uses it.
+  // Only the first tag of the header is read, and the value is never echoed (english-ui R19).
+  app.use((req, res, next) => {
+    res.locals.lang = langFromHeader(req.get('accept-language'));
+    next();
+  });
   // Render's health check: no password, no origin check and no provider call (deploy R5).
   app.get('/api/health', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -88,19 +97,14 @@ export function createApp(options: AppOptions = {}) {
         const url = new URL(origin);
         const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
         if (!['http:', 'https:'].includes(url.protocol) || (!loopback && !allowedOrigins.has(url.origin))) {
-          res.status(403).json({ error: { code: 'ORIGIN_REJECTED', message: '只接受本機工作台的請求。' } });
+          res.status(403).json({ error: { code: 'ORIGIN_REJECTED', message: say(res, 'ORIGIN_REJECTED_LOCAL') } });
           return;
         }
       } catch {
-        res.status(403).json({ error: { code: 'ORIGIN_REJECTED', message: '請求來源無效。' } });
+        res.status(403).json({ error: { code: 'ORIGIN_REJECTED', message: say(res, 'ORIGIN_INVALID') } });
         return;
       }
     }
-    next();
-  });
-  // The language of the request. Only the first tag of the header is read, and the value is never echoed.
-  app.use((req, res, next) => {
-    res.locals.lang = langFromHeader(req.get('accept-language'));
     next();
   });
   // Agent requests carry a whole workspace (up to 8 objects), so they get a larger limit.
@@ -111,7 +115,7 @@ export function createApp(options: AppOptions = {}) {
   app.use(express.json({ limit: '128kb', strict: true }));
   app.get('/api/status', (_req, res) => {
     res.json({ configured: provider.configured, provider: provider.name, model: provider.model,
-      ...(provider.statusMessage ? { reason: provider.statusMessage } : {}) });
+      ...(provider.statusText ? { reason: serverText(provider.statusText, requestLang(res)) } : {}) });
   });
 
   app.get('/api/voice/status', (_req, res) => {
@@ -156,7 +160,7 @@ export function createApp(options: AppOptions = {}) {
    */
   async function modelRoute(res: Response, requestId: string, work: (signal: AbortSignal, start: number) => Promise<unknown>) {
     if (activeRequests >= 3) {
-      res.status(429).json({ error: { code: 'BUSY', message: '目前已有多個生成請求，請稍後重試。' }, requestId });
+      res.status(429).json({ error: { code: 'BUSY', message: say(res, 'BUSY') }, requestId });
       return;
     }
     if (!admitModelRun(res, requestId)) return;
@@ -176,18 +180,18 @@ export function createApp(options: AppOptions = {}) {
           // Keep the active slot until a real provider has stopped its process.
           // Only a provider that ignores cancellation reaches this final bound.
           terminationTimer = setTimeout(() => reject(new GenerationError('TIMEOUT',
-            '模型服務回應逾時，請稍後重試或減少零件。', 504)), terminationGraceMs);
+            { key: 'MODEL_TIMEOUT' }, 504)), terminationGraceMs);
         }, timeoutMs);
       });
       const body = await Promise.race([work(controller.signal, start), timeout]);
-      if (timedOut) throw new GenerationError('TIMEOUT', '模型服務回應逾時，請稍後重試或減少零件。', 504);
+      if (timedOut) throw new GenerationError('TIMEOUT', { key: 'MODEL_TIMEOUT' }, 504);
       if (!res.destroyed) res.json(body);
     } catch (error) {
       const safe = timedOut && !(error instanceof GenerationError && error.code === 'CLI_TERMINATION_FAILED')
-        ? new GenerationError('TIMEOUT', '模型服務回應逾時，請稍後重試或減少零件。', 504)
+        ? new GenerationError('TIMEOUT', { key: 'MODEL_TIMEOUT' }, 504)
         : error instanceof GenerationError ? error
-        : new GenerationError('SERVICE_ERROR', '模型服務暫時無法完成生成，請稍後重試。');
-      if (!res.destroyed) res.status(safe.status).json({ error: { code: safe.code, message: safe.message }, requestId });
+        : new GenerationError('SERVICE_ERROR', { key: 'MODEL_SERVICE_ERROR' });
+      if (!res.destroyed) res.status(safe.status).json({ error: { code: safe.code, message: errorText(safe, requestLang(res)) }, requestId });
     } finally {
       activeRequests--;
       clearTimeout(timer);
@@ -199,7 +203,7 @@ export function createApp(options: AppOptions = {}) {
   app.post('/api/generate', async (req, res) => {
     const parsed = RequestSchema.safeParse(req.body);
     if (!parsed.success) {
-      res.status(400).json({ error: { code: 'INVALID_REQUEST', message: '請輸入 1–4000 字的物件描述，並使用有效的請求識別碼。' } });
+      res.status(400).json({ error: { code: 'INVALID_REQUEST', message: say(res, 'INVALID_REQUEST_GENERATE') } });
       return;
     }
     const { prompt, requestId, detail } = parsed.data;
@@ -211,7 +215,7 @@ export function createApp(options: AppOptions = {}) {
         : await provider.generate(prompt, signal, lang);
       let design;
       try { design = validateDesign(raw); }
-      catch { throw new GenerationError('INVALID_MODEL', '模型資料未通過驗證，上一個成功模型會保留。請修改描述後重試。'); }
+      catch { throw new GenerationError('INVALID_MODEL', { key: 'MODEL_DATA_INVALID_KEEP' }); }
       const result: GenerationResult = { design, source: provider.name, model: provider.model,
         elapsedMs: Math.round(performance.now() - start), requestId };
       return result;
@@ -221,7 +225,7 @@ export function createApp(options: AppOptions = {}) {
   app.post('/api/edit', async (req, res) => {
     const parsed = EditRequestSchema.safeParse(req.body);
     if (!parsed.success) {
-      res.status(400).json({ error: { code: 'INVALID_REQUEST', message: '請輸入 1–4000 字的修改指示，並附上目前模型。' } });
+      res.status(400).json({ error: { code: 'INVALID_REQUEST', message: say(res, 'INVALID_REQUEST_EDIT') } });
       return;
     }
     const { instruction, requestId, selectedPartIds, detail } = parsed.data;
@@ -229,16 +233,16 @@ export function createApp(options: AppOptions = {}) {
     let model: ModelSpec;
     try { model = validateModel(parsed.data.model); }
     catch {
-      res.status(400).json({ error: { code: 'INVALID_MODEL', message: '目前模型資料無效，無法修改。' }, requestId });
+      res.status(400).json({ error: { code: 'INVALID_MODEL', message: say(res, 'MODEL_INVALID_CURRENT') }, requestId });
       return;
     }
     if (selectedPartIds.some(id => !model.parts.some(part => part.id === id))) {
-      res.status(400).json({ error: { code: 'INVALID_SELECTION', message: '選取的零件不在目前模型中，請重新選取。' }, requestId });
+      res.status(400).json({ error: { code: 'INVALID_SELECTION', message: say(res, 'SELECTION_NOT_IN_MODEL') }, requestId });
       return;
     }
     const run = provider.run?.bind(provider);
     if (!run) {
-      res.status(501).json({ error: { code: 'EDIT_UNSUPPORTED', message: '目前的模型服務不支援文字修改。' }, requestId });
+      res.status(501).json({ error: { code: 'EDIT_UNSUPPORTED', message: say(res, 'EDIT_UNSUPPORTED') }, requestId });
       return;
     }
     await modelRoute(res, requestId, async (signal, start) => {
@@ -250,7 +254,12 @@ export function createApp(options: AppOptions = {}) {
         // re-applies it to its latest model and handles conflicts itself.
         if (checked.status === 'applied') applyEditPlan(model, checked);
       } catch (error) {
-        throw new GenerationError('INVALID_EDIT', `模型回覆的修改無法套用，目前模型已保留。${error instanceof EditError ? error.message : ''}`.trim());
+        // An EditError carries a fixed table text for its reason, shown after the fixed sentence (as edit_design does).
+        // Any other error (for example a Zod error) shows the fixed sentence only: validator text is never shown (R46).
+        if (error instanceof EditError) {
+          throw new GenerationError('INVALID_EDIT', { key: 'EDIT_INVALID_REASON', params: { reason: editErrorText({ code: error.code, params: error.params }, lang) } });
+        }
+        throw new GenerationError('INVALID_EDIT', { key: 'EDIT_INVALID_RESULT' });
       }
       const result: EditResult = { plan: checked, source: provider.name, model: provider.model,
         elapsedMs: Math.round(performance.now() - start), requestId };
@@ -284,12 +293,12 @@ export function createApp(options: AppOptions = {}) {
       const outcome = await Promise.race([work(controller.signal, stream.emit).then(() => 'settled' as const), unresponsive]);
       if (outcome === 'unresponsive') {
         controller.abort();
-        stream.emit('error', { message: AGENT_TIMEOUT_MESSAGE });
+        stream.emit('error', { message: say(res, 'AGENT_TIMEOUT') });
         stream.emit('done', {});
       }
     } catch {
       // runAgent handles its own failures; this is only a backstop for an unexpected throw.
-      stream.emit('error', { message: '模型服務暫時無法完成，請稍後重試。' });
+      stream.emit('error', { message: say(res, 'AGENT_SERVICE_ERROR') });
       stream.emit('done', {});
     } finally {
       activeRequests--;
@@ -306,14 +315,14 @@ export function createApp(options: AppOptions = {}) {
     catch (error) {
       if (error instanceof AgentRequestError) {
         const requestId = (req.body as { requestId: string }).requestId;
-        res.status(400).json({ error: { code: error.code, message: '目前工作區資料無效，無法處理這次請求。' }, requestId });
+        res.status(400).json({ error: { code: error.code, message: say(res, 'AGENT_INVALID_WORKSPACE') }, requestId });
         return;
       }
-      res.status(400).json({ error: { code: 'INVALID_REQUEST', message: '請輸入 1–4000 字的指示，並附上目前工作區、顯示狀態與有效的請求識別碼。' } });
+      res.status(400).json({ error: { code: 'INVALID_REQUEST', message: say(res, 'INVALID_REQUEST_AGENT') } });
       return;
     }
     if (activeRequests >= 3) {
-      res.status(429).json({ error: { code: 'BUSY', message: '目前已有多個生成請求，請稍後重試。' }, requestId: agentRequest.requestId });
+      res.status(429).json({ error: { code: 'BUSY', message: say(res, 'BUSY') }, requestId: agentRequest.requestId });
       return;
     }
     if (!admitModelRun(res, agentRequest.requestId)) return;
@@ -321,7 +330,7 @@ export function createApp(options: AppOptions = {}) {
       runAgent(provider, agentRequest, { maxRounds: agentMaxRounds, totalTimeoutMs: agentTotalTimeoutMs, lang: requestLang(res) }, emit, signal));
   });
 
-  app.use('/api', (_req, res) => res.status(404).json({ error: { code: 'NOT_FOUND', message: '找不到此服務。' } }));
+  app.use('/api', (_req, res) => res.status(404).json({ error: { code: 'NOT_FOUND', message: say(res, 'NOT_FOUND') } }));
   if (options.staticDirectory) {
     app.use(express.static(path.resolve(options.staticDirectory)));
     app.get('/{*splat}', (_req, res) => res.sendFile(path.resolve(options.staticDirectory!, 'index.html')));
@@ -329,7 +338,7 @@ export function createApp(options: AppOptions = {}) {
   const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
     const tooLarge = (error as { type?: string }).type === 'entity.too.large';
     res.status(tooLarge ? 413 : 400).json({ error: { code: tooLarge ? 'REQUEST_TOO_LARGE' : 'INVALID_JSON',
-      message: tooLarge ? '請求過大，請縮短物件描述。' : '請求格式無效，請重新送出。' } });
+      message: say(res, tooLarge ? 'REQUEST_TOO_LARGE' : 'INVALID_JSON') } });
   };
   app.use(errorHandler);
   return app;

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { AttachToBodyDetail, StateChange, ToolResult } from '../../shared/agent';
+import { localized } from '../../shared/i18n/define';
 import { BODY_FIT_TEXT } from '../i18n/body-fit';
 import { isToolResult, langOf, ok, OptionalObjectIdSchema, resolveTarget } from './helpers';
 import { defineTool } from './registry';
@@ -11,7 +12,7 @@ import { defineTool } from './registry';
 export const attachToBody = defineTool({
   name: 'attach_to_body',
   // The registry wants one label; the table holds both languages and the label is shown in Traditional Chinese.
-  label: BODY_FIT_TEXT['zh-TW'].attach.label,
+  label: localized(BODY_FIT_TEXT['zh-TW'].attach.label, BODY_FIT_TEXT.en.attach.label),
   category: 'body',
   description: "shows the user's own object (objectId, default: the active object) on the user's wrist (anchor 'wrist'), or takes it off (anchor 'off'). It needs the camera on for the wrist and never starts the camera. The fit is measured by the user in the fit panel, not by you. Returns NO_MODEL, UNKNOWN_OBJECT.",
   args: z.strictObject({ objectId: OptionalObjectIdSchema, anchor: z.enum(['wrist', 'off']) }),

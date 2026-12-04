@@ -15,7 +15,7 @@ const TOOLS = [
 
 const fakeTool = (over: Partial<ToolDefinition<Record<string, never>>> = {}): ToolDefinition<Record<string, never>> => ({
   name: 'fake_tool',
-  label: '測試工具',
+  label: { 'zh-TW': '測試工具', en: 'Test tool' },
   category: 'test',
   description: 'a fake tool.',
   args: z.strictObject({}),
@@ -45,7 +45,8 @@ describe('createToolRegistry', () => {
 
   it.each([['an empty label', ''], ['a label of 41 characters', 'x'.repeat(41)]])('rejects %s', (_name, label) => {
     const registry = createToolRegistry();
-    expect(() => registry.defineTool(fakeTool({ name: 'bad_label', label }))).toThrow(/bad_label/);
+    expect(() => registry.defineTool(fakeTool({ name: 'bad_label', label: { 'zh-TW': label, en: 'Fine' } }))).toThrow(/bad_label/);
+    expect(() => registry.defineTool(fakeTool({ name: 'bad_label', label: { 'zh-TW': '好', en: label } }))).toThrow(/bad_label/);
     expect(registry.getTool('bad_label')).toBeUndefined();
   });
 
@@ -75,10 +76,10 @@ describe('default registry', () => {
 
   it('gives every tool a Traditional Chinese label of 1 to 40 characters', () => {
     for (const tool of listTools()) {
-      expect(tool.label.length, tool.name).toBeGreaterThanOrEqual(1);
-      expect(tool.label.length, tool.name).toBeLessThanOrEqual(40);
+      expect(tool.label['zh-TW'].length, tool.name).toBeGreaterThanOrEqual(1);
+      expect(tool.label['zh-TW'].length, tool.name).toBeLessThanOrEqual(40);
     }
-    expect(Object.fromEntries(listTools().map(tool => [tool.name, tool.label]))).toEqual({
+    expect(Object.fromEntries(listTools().map(tool => [tool.name, tool.label['zh-TW']]))).toEqual({
       generate_design: '生成設計',
       edit_design: '修改設計',
       select_parts: '選取零件',

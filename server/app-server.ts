@@ -8,6 +8,7 @@ import type { Readable, Writable } from 'node:stream';
 import type { Lang } from '../shared/i18n/lang';
 import type { GeneratedDesign } from '../shared/model';
 import { designTask, GenerationError, type ModelProvider, type ModelTask } from './provider';
+import type { ServerText } from './i18n/errors';
 
 const DISABLED_FEATURES = ['shell_tool', 'apps', 'plugins', 'hooks', 'multi_agent', 'browser_use',
   'browser_use_external', 'computer_use', 'in_app_browser', 'code_mode_host', 'memories', 'skill_search'] as const;
@@ -48,7 +49,7 @@ type RpcId = string | number;
 const object = (value: unknown): JsonObject | null => typeof value === 'object' && value !== null && !Array.isArray(value) ? value as JsonObject : null;
 const id = (value: unknown): RpcId | null => typeof value === 'string' || typeof value === 'number' && Number.isFinite(value) ? value as RpcId : null;
 const safeModel = (value: unknown): string | null => typeof value === 'string' && /^[a-zA-Z0-9._:/-]{1,100}$/.test(value) ? value : null;
-const failure = (code: string, message: string, status = 502) => new GenerationError(code, message, status);
+const failure = (code: string, message: string | ServerText, status = 502) => new GenerationError(code, message, status);
 
 function childEnvironment(): NodeJS.ProcessEnv {
   const allowed = new Set(['path', 'pathext', 'systemroot', 'windir', 'comspec', 'userprofile', 'homedrive', 'homepath',
@@ -78,18 +79,18 @@ class StdioRpc {
     try {
       this.process = spawnProcess(executable, args, { cwd, env: childEnvironment(), windowsHide: true, shell: false,
         stdio: ['pipe', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
-    } catch { throw failure('CLI_UNAVAILABLE', '無法啟動 Codex app-server。請檢查安裝路徑與執行權限。', 503); }
+    } catch { throw failure('CLI_UNAVAILABLE', { key: 'APP_SERVER_START_FAILED' }, 503); }
     this.process.stdout.on('data', (chunk: Buffer | string) => {
       try { this.consume(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)); }
-      catch { this.fail(failure('APP_SERVER_PROTOCOL', 'Codex app-server 通訊失敗，已停止連線。')); }
+      catch { this.fail(failure('APP_SERVER_PROTOCOL', { key: 'APP_SERVER_PROTOCOL_FAILED' })); }
     });
     // Drain diagnostics without retaining or forwarding private paths/auth/prompt text.
     this.process.stderr.on('data', () => {});
-    this.process.stdin.on('error', () => this.fail(failure('APP_SERVER_CLOSED', 'Codex app-server 連線已關閉，請重新啟動工作台。', 503)));
-    this.process.once('error', () => this.fail(failure('CLI_UNAVAILABLE', 'Codex app-server 無法執行，請檢查安裝與權限。', 503)));
+    this.process.stdin.on('error', () => this.fail(failure('APP_SERVER_CLOSED', { key: 'APP_SERVER_CONNECTION_CLOSED' }, 503)));
+    this.process.once('error', () => this.fail(failure('CLI_UNAVAILABLE', { key: 'APP_SERVER_UNAVAILABLE' }, 503)));
     this.process.once('close', () => {
       this.stopped = true;
-      const error = this.error ?? failure('APP_SERVER_CLOSED', 'Codex app-server 已停止，請重新啟動工作台。', 503);
+      const error = this.error ?? failure('APP_SERVER_CLOSED', { key: 'APP_SERVER_STOPPED' }, 503);
       this.error = error;
       this.rejectPending(error);
       this.closedHandlers.forEach(handler => handler(error));
@@ -106,7 +107,7 @@ class StdioRpc {
     if (this.stopped || this.error) return;
     this.buffer += this.decoder.write(chunk);
     if (Buffer.byteLength(this.buffer) > this.maxFrameBytes) {
-      this.fail(failure('APP_SERVER_FRAME_LIMIT', 'Codex app-server 回覆過大，已停止連線。')); return;
+      this.fail(failure('APP_SERVER_FRAME_LIMIT', { key: 'APP_SERVER_REPLY_TOO_LARGE' })); return;
     }
     let boundary: number;
     while ((boundary = this.buffer.indexOf('\n')) !== -1) {
@@ -114,7 +115,7 @@ class StdioRpc {
       if (!line) continue;
       let message: JsonObject | null;
       try { message = object(JSON.parse(line)); } catch { message = null; }
-      if (!message) { this.fail(failure('APP_SERVER_PROTOCOL', 'Codex app-server 傳回無效的通訊資料。')); return; }
+      if (!message) { this.fail(failure('APP_SERVER_PROTOCOL', { key: 'APP_SERVER_BAD_DATA' })); return; }
       const messageId = id(message.id);
       if (typeof message.method === 'string') {
         const params = object(message.params) ?? {};
@@ -127,28 +128,28 @@ class StdioRpc {
         const pending = this.pending.get(messageId);
         if (!pending) continue;
         clearTimeout(pending.timer); this.pending.delete(messageId);
-        if (message.error !== undefined) pending.reject(failure('APP_SERVER_RPC_FAILED', 'Codex app-server 無法完成這個操作，請檢查 CLI 版本與設定。'));
+        if (message.error !== undefined) pending.reject(failure('APP_SERVER_RPC_FAILED', { key: 'APP_SERVER_RPC_FAILED' }));
         else if ('result' in message) pending.resolve(message.result);
-        else pending.reject(failure('APP_SERVER_PROTOCOL', 'Codex app-server 回覆缺少結果。'));
+        else pending.reject(failure('APP_SERVER_PROTOCOL', { key: 'APP_SERVER_REPLY_NO_RESULT' }));
       }
     }
   }
 
   private send(message: JsonObject) {
-    if (this.stopped || this.error) throw this.error ?? failure('APP_SERVER_CLOSED', 'Codex app-server 已停止。', 503);
+    if (this.stopped || this.error) throw this.error ?? failure('APP_SERVER_CLOSED', { key: 'APP_SERVER_STOPPED_SHORT' }, 503);
     const frame = JSON.stringify(message) + '\n';
-    if (Buffer.byteLength(frame) > this.maxFrameBytes) throw failure('APP_SERVER_FRAME_LIMIT', '模型描述或結構定義過大。');
+    if (Buffer.byteLength(frame) > this.maxFrameBytes) throw failure('APP_SERVER_FRAME_LIMIT', { key: 'APP_SERVER_MESSAGE_TOO_LARGE' });
     try { this.process.stdin.write(frame); }
-    catch { this.fail(failure('APP_SERVER_CLOSED', 'Codex app-server 連線已中斷。', 503)); throw this.error; }
+    catch { this.fail(failure('APP_SERVER_CLOSED', { key: 'APP_SERVER_CONNECTION_BROKEN' }, 503)); throw this.error; }
   }
   notify(method: string, params: JsonObject = {}) { this.send({ method, params }); }
   request(method: string, params: JsonObject, timeoutMs: number, fatalOnTimeout = true): Promise<unknown> {
-    if (!this.available) return Promise.reject(this.error ?? failure('APP_SERVER_CLOSED', 'Codex app-server 已停止，請重新啟動工作台。', 503));
-    if (this.pending.size >= 128) return Promise.reject(failure('APP_SERVER_BUSY', 'Codex app-server 待處理操作過多。', 429));
+    if (!this.available) return Promise.reject(this.error ?? failure('APP_SERVER_CLOSED', { key: 'APP_SERVER_STOPPED' }, 503));
+    if (this.pending.size >= 128) return Promise.reject(failure('APP_SERVER_BUSY', { key: 'APP_SERVER_BUSY' }, 429));
     const requestId = ++this.sequence;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
-        const error = failure('APP_SERVER_RPC_TIMEOUT', 'Codex app-server 操作逾時，請重新啟動工作台。', 504);
+        const error = failure('APP_SERVER_RPC_TIMEOUT', { key: 'APP_SERVER_OPERATION_TIMEOUT' }, 504);
         if (fatalOnTimeout) this.fail(error);
         else { this.pending.delete(requestId); reject(error); }
       }, timeoutMs);
@@ -188,7 +189,7 @@ class StdioRpc {
         await Promise.race([this.closed, new Promise<never>((_resolve, reject) => {
           finalTimer = setTimeout(() => {
             this.kill();
-            const error = failure('CLI_TERMINATION_FAILED', '無法確認 Codex app-server 已停止，請先關閉殘留程序。', 503);
+            const error = failure('CLI_TERMINATION_FAILED', { key: 'APP_SERVER_TERMINATION_UNCONFIRMED' }, 503);
             this.error = error; this.rejectPending(error); this.closedHandlers.forEach(handler => handler(error));
             reject(error);
           }, 10_000);
@@ -273,12 +274,12 @@ async function createIsolatedProvider(options: CodexAppServerOptions, disabledMc
       if (state.completed) return;
       state.cancellation ??= reason;
       state.cancellationTimer ??= setTimeout(() => connection.fail(failure('APP_SERVER_INTERRUPT_TIMEOUT',
-        'Codex app-server 未確認取消，已停止連線。請重新啟動工作台。', 504)), cancellationTimeoutMs);
+        { key: 'APP_SERVER_CANCEL_UNCONFIRMED' }, 504)), cancellationTimeoutMs);
       if (state.turnId && !state.interruptSent) {
         state.interruptSent = true;
         void connection.request('turn/interrupt', { threadId: state.threadId, turnId: state.turnId }, cancellationTimeoutMs, false)
           .catch(() => {
-            if (!state.completed) connection.fail(failure('APP_SERVER_INTERRUPT_FAILED', 'Codex app-server 無法確認取消，已停止連線。', 503));
+            if (!state.completed) connection.fail(failure('APP_SERVER_INTERRUPT_FAILED', { key: 'APP_SERVER_INTERRUPT_FAILED' }, 503));
           });
       }
     };
@@ -293,13 +294,13 @@ async function createIsolatedProvider(options: CodexAppServerOptions, disabledMc
       if (item.type !== 'agentMessage' || typeof item.id !== 'string' || typeof item.text !== 'string') return;
       const previous = state.messages.get(item.id)?.text ?? '';
       state.outputBytes += Buffer.byteLength(item.text) - Buffer.byteLength(previous);
-      if (state.outputBytes > MAX_OUTPUT_BYTES) { interrupt(state, failure('CLI_OUTPUT_LIMIT', '模型資料過大，請減少零件後重試。')); return; }
+      if (state.outputBytes > MAX_OUTPUT_BYTES) { interrupt(state, failure('CLI_OUTPUT_LIMIT', { key: 'MODEL_DATA_TOO_LARGE' })); return; }
       state.messages.set(item.id, { text: item.text, phase: item.phase });
     };
     connection.onDeniedRequest(params => {
       const target = typeof params.threadId === 'string' ? states.get(params.threadId) : null;
-      if (target) interrupt(target, failure('APP_SERVER_TOOL_DENIED', '這次生成要求了未支援的工具，已取消。'));
-      else if (typeof params.threadId !== 'string') states.forEach(state => interrupt(state, failure('APP_SERVER_TOOL_DENIED', '這次生成要求了未支援的工具，已取消。')));
+      if (target) interrupt(target, failure('APP_SERVER_TOOL_DENIED', { key: 'APP_SERVER_TOOL_DENIED' }));
+      else if (typeof params.threadId !== 'string') states.forEach(state => interrupt(state, failure('APP_SERVER_TOOL_DENIED', { key: 'APP_SERVER_TOOL_DENIED' })));
     });
     connection.onNotification((method, params) => {
       const state = typeof params.threadId === 'string' ? states.get(params.threadId) : undefined;
@@ -311,25 +312,26 @@ async function createIsolatedProvider(options: CodexAppServerOptions, disabledMc
         const item = object(params.item);
         if (!item) return;
         if (!['agentMessage', 'userMessage', 'reasoning', 'plan'].includes(String(item.type))) {
-          interrupt(state, failure('APP_SERVER_TOOL_DENIED', '這次生成出現未支援的工具或執行項目，已取消。')); return;
+          interrupt(state, failure('APP_SERVER_TOOL_DENIED', { key: 'APP_SERVER_TOOL_DENIED_ITEM' })); return;
         }
         if (method === 'item/completed') collectItem(state, item);
       } else if (method === 'turn/completed' && turn && bindTurn(state, turn.id)) {
         if (Array.isArray(turn.items) && turn.items.some(item => {
           const value = object(item); return value && !['agentMessage', 'userMessage', 'reasoning', 'plan'].includes(String(value.type));
         })) {
-          rejectState(state, failure('APP_SERVER_TOOL_DENIED', '這次生成包含未支援的工具項目，結果未採用。')); return;
+          rejectState(state, failure('APP_SERVER_TOOL_DENIED', { key: 'APP_SERVER_TOOL_DENIED_RESULT' })); return;
         }
         if (Array.isArray(turn.items)) turn.items.forEach(item => { const value = object(item); if (value) collectItem(state, value); });
         if (state.cancellation) { rejectState(state, state.cancellation); return; }
         if (turn.status !== 'completed') {
-          rejectState(state, failure(turn.status === 'interrupted' ? 'CANCELLED' : 'CLI_FAILED',
-            turn.status === 'interrupted' ? '這次生成已取消。' : 'Codex app-server 未完成生成，請重試。', turn.status === 'interrupted' ? 499 : 502)); return;
+          rejectState(state, turn.status === 'interrupted'
+            ? failure('CANCELLED', { key: 'GENERATION_CANCELLED' }, 499)
+            : failure('CLI_FAILED', { key: 'APP_SERVER_NOT_COMPLETED' }, 502)); return;
         }
         const replies = [...state.messages.values()];
         const text = replies.filter(reply => reply.phase === 'final_answer').at(-1)?.text
           ?? replies.filter(reply => reply.phase == null).at(-1)?.text;
-        if (!text) { rejectState(state, failure('INVALID_MODEL', 'Codex app-server 未提供完整模型資料。')); return; }
+        if (!text) { rejectState(state, failure('INVALID_MODEL', { key: 'APP_SERVER_NO_MODEL_TEXT' })); return; }
         state.completed = true; clearTimeout(state.cancellationTimer); state.resolve(text);
       }
     });
@@ -352,13 +354,13 @@ async function createIsolatedProvider(options: CodexAppServerOptions, disabledMc
       || mcp != null && (!mcpEntries || Object.values(mcpEntries).some(entry => !object(entry)))
       || config.project_doc_max_bytes !== 0 || config.web_search !== 'disabled'
       || config.sandbox_mode !== 'read-only' || config.approval_policy !== 'never') {
-      throw failure('APP_SERVER_ISOLATION_FAILED', 'Codex app-server 的工具隔離設定未通過核對，已停用此連線。', 503);
+      throw failure('APP_SERVER_ISOLATION_FAILED', { key: 'APP_SERVER_ISOLATION_TOOLS' }, 503);
     }
     if (enabledMcpCount > 0) {
       if (!disabledMcpNames.length && mcpNames.length <= 100 && mcpNames.every(name => /^[a-zA-Z0-9_-]{1,256}$/.test(name))) {
         throw new McpDisableBootstrap(mcpNames);
       }
-      throw failure('APP_SERVER_ISOLATION_FAILED', 'Codex app-server 仍有啟用中的 MCP 設定，已停用生成。', 503);
+      throw failure('APP_SERVER_ISOLATION_FAILED', { key: 'APP_SERVER_MCP_ENABLED' }, 503);
     }
     diagnostic('effective-config-verified');
     const ensureNoMcp = async (threadId?: string) => {
@@ -373,27 +375,27 @@ async function createIsolatedProvider(options: CodexAppServerOptions, disabledMc
       const knownDisabled = new Set(mcpNames);
       const unknown = metadata.some(entry => !entry || typeof entry.name !== 'string' || !knownDisabled.has(entry.name));
       if (!Array.isArray(inventory?.data) || inventory.nextCursor !== null || active !== 0 || catalog !== 0 || unknown) {
-        const error = failure('APP_SERVER_ISOLATION_FAILED', 'Codex app-server 仍有 MCP 連線，已停用生成。', 503);
+        const error = failure('APP_SERVER_ISOLATION_FAILED', { key: 'APP_SERVER_MCP_CONNECTED' }, 503);
         connection.fail(error); throw error;
       }
     };
     await ensureNoMcp();
     const account = object(await connection.request('account/read', { refreshToken: false }, startupTimeoutMs));
     if (!account || account.account == null && account.requiresOpenaiAuth !== false) {
-      throw failure('CLI_NOT_LOGGED_IN', 'Codex CLI 尚未登入。請執行 codex login 後重新啟動工作台。', 503);
+      throw failure('CLI_NOT_LOGGED_IN', { key: 'CODEX_NOT_LOGGED_IN_SHORT' }, 503);
     }
     diagnostic('account-verified');
     model = safeModel(options.model?.trim()) ?? safeModel(config.model) ?? model;
     const run = async <T>(task: ModelTask<T>, signal: AbortSignal): Promise<T> => {
-        if (!connection.available || disposed) throw connection.error ?? failure('APP_SERVER_CLOSED', 'Codex app-server 已停止，請重新啟動工作台。', 503);
-        if (signal.aborted) throw failure('CANCELLED', '這次生成已取消。', 499);
-        if (inFlight >= 3) throw failure('APP_SERVER_BUSY', '目前已有多個生成請求，請稍後重試。', 429);
+        if (!connection.available || disposed) throw connection.error ?? failure('APP_SERVER_CLOSED', { key: 'APP_SERVER_STOPPED' }, 503);
+        if (signal.aborted) throw failure('CANCELLED', { key: 'GENERATION_CANCELLED' }, 499);
+        if (inFlight >= 3) throw failure('APP_SERVER_BUSY', { key: 'BUSY' }, 429);
         inFlight++;
         let state: TurnState | null = null;
         let aborted = false;
         let turnRequested = false;
         let timer: ReturnType<typeof setTimeout> | undefined;
-        const abort = () => { aborted = true; if (state) interrupt(state, failure('CANCELLED', '這次生成已取消。', 499)); };
+        const abort = () => { aborted = true; if (state) interrupt(state, failure('CANCELLED', { key: 'GENERATION_CANCELLED' }, 499)); };
         signal.addEventListener('abort', abort, { once: true });
         try {
           const response = object(await connection.request('thread/start', { ...(options.model?.trim() ? { model: options.model.trim() } : {}), cwd,
@@ -405,7 +407,7 @@ async function createIsolatedProvider(options: CodexAppServerOptions, disabledMc
           if (typeof threadId !== 'string' || thread?.ephemeral !== true || response?.approvalPolicy !== 'never'
             || sandbox?.type !== 'readOnly' || sandbox.networkAccess !== false
             || !Array.isArray(response?.instructionSources) || response.instructionSources.length !== 0 || !safeModel(response?.model)) {
-            connection.fail(failure('APP_SERVER_ISOLATION_FAILED', 'Codex app-server 的執行環境未通過隔離核對，已停止連線。', 503));
+            connection.fail(failure('APP_SERVER_ISOLATION_FAILED', { key: 'APP_SERVER_ISOLATION_BROKEN' }, 503));
             throw connection.error;
           }
           model = safeModel(response?.model) ?? model;
@@ -416,24 +418,24 @@ async function createIsolatedProvider(options: CodexAppServerOptions, disabledMc
           state = { threadId, messages: new Map(), outputBytes: 0, completed: false, cancellation: null, interruptSent: false, done, resolve, reject };
           states.set(threadId, state);
           await ensureNoMcp(threadId);
-          if (aborted || signal.aborted) throw failure('CANCELLED', '這次生成已取消。', 499);
-          timer = setTimeout(() => interrupt(state!, failure('TIMEOUT', 'Codex app-server 生成逾時，請減少零件後重試。', 504)), timeoutMs);
+          if (aborted || signal.aborted) throw failure('CANCELLED', { key: 'GENERATION_CANCELLED' }, 499);
+          timer = setTimeout(() => interrupt(state!, failure('TIMEOUT', { key: 'APP_SERVER_GENERATION_TIMEOUT' }, 504)), timeoutMs);
           turnRequested = true;
           diagnostic('turn-start-requested');
           const started = object(await connection.request('turn/start', { threadId, input: [{ type: 'text', text: task.input, text_elements: [] }],
             approvalPolicy: 'never', sandboxPolicy: { type: 'readOnly', networkAccess: false }, environments: [], outputSchema: task.schema }, startupTimeoutMs));
           const turn = object(started?.turn);
           if (!bindTurn(state, turn?.id)) {
-            connection.fail(failure('APP_SERVER_PROTOCOL', 'Codex app-server 回覆的工作識別不一致，已停止連線。'));
+            connection.fail(failure('APP_SERVER_PROTOCOL', { key: 'APP_SERVER_THREAD_MISMATCH' }));
             throw connection.error;
           }
           const text = await done;
           diagnostic('turn-completed');
           try { return task.parse(JSON.parse(text)); }
-          catch { throw failure('INVALID_MODEL', 'Codex app-server 模型資料未通過驗證，上一個成功模型會保留。'); }
+          catch { throw failure('INVALID_MODEL', { key: 'APP_SERVER_MODEL_DATA_INVALID_KEEP' }); }
         } catch (error) {
           if (state && turnRequested && !state.completed && connection.available) {
-            const reason = error instanceof GenerationError ? error : failure('CLI_FAILED', 'Codex app-server 未能確認工作狀態，已取消。');
+            const reason = error instanceof GenerationError ? error : failure('CLI_FAILED', { key: 'APP_SERVER_STATE_UNKNOWN' });
             if (state.turnId) {
               interrupt(state, reason);
               await state.done.catch(() => {});
@@ -465,6 +467,6 @@ async function createIsolatedProvider(options: CodexAppServerOptions, disabledMc
       diagnostic('mcp-disable-bootstrap-restart', { count: error.names.length });
       return createIsolatedProvider(options, error.names);
     }
-    throw error instanceof GenerationError ? error : failure('APP_SERVER_FAILED', 'Codex app-server 初始化失敗，請檢查 CLI 版本與登入狀態。', 503);
+    throw error instanceof GenerationError ? error : failure('APP_SERVER_FAILED', { key: 'APP_SERVER_INIT_FAILED' }, 503);
   }
 }

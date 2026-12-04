@@ -30,7 +30,7 @@ export const runCommand: CommandRunner = (executable, args, options) => new Prom
   const debug = (event: string, fields: Record<string, unknown> = {}) => {
     if (process.env.MODEL_DEBUG === '1') console.info('[model-debug]', JSON.stringify({ event, elapsedMs: Date.now() - started, ...fields }));
   };
-  if (options.signal?.aborted) { reject(new GenerationError('CANCELLED', '這次生成已取消。', 499)); return; }
+  if (options.signal?.aborted) { reject(new GenerationError('CANCELLED', { key: 'GENERATION_CANCELLED' }, 499)); return; }
   let child: ChildProcess;
   let inputDescriptor: number | undefined;
   try {
@@ -38,7 +38,7 @@ export const runCommand: CommandRunner = (executable, args, options) => new Prom
     child = spawn(executable, args, { cwd: options.cwd, windowsHide: true, shell: false, env: subprocessEnvironment(options.extraEnv), detached: process.platform !== 'win32',
       stdio: [inputDescriptor ?? 'pipe', 'pipe', 'pipe'] });
   } catch {
-    reject(new GenerationError('CLI_UNAVAILABLE', `無法啟動 ${label}。請確認安裝路徑與執行權限。`, 503));
+    reject(new GenerationError('CLI_UNAVAILABLE', { key: 'CLI_START_FAILED_PATH', params: { label } }, 503));
     return;
   } finally {
     if (inputDescriptor !== undefined) closeSync(inputDescriptor);
@@ -79,11 +79,11 @@ export const runCommand: CommandRunner = (executable, args, options) => new Prom
     hardKillTimer = setTimeout(() => {
       kill(true);
       finalKillTimer = setTimeout(() => finish(new GenerationError('CLI_TERMINATION_FAILED',
-        `無法確認 ${label} 已停止。請先關閉殘留的 CLI 程序再重試。`, 503)), 10000);
+        { key: 'CLI_STOP_UNCONFIRMED', params: { label } }, 503)), 10000);
     }, 10000);
   };
-  const abort = () => terminate(new GenerationError('CANCELLED', '這次生成已取消。', 499));
-  const timer = setTimeout(() => terminate(new GenerationError('TIMEOUT', `${label} 回應逾時，請稍後重試或減少零件。`, 504)), options.timeoutMs);
+  const abort = () => terminate(new GenerationError('CANCELLED', { key: 'GENERATION_CANCELLED' }, 499));
+  const timer = setTimeout(() => terminate(new GenerationError('TIMEOUT', { key: 'CLI_TIMEOUT', params: { label } }, 504)), options.timeoutMs);
   options.signal?.addEventListener('abort', abort, { once: true });
   const collect = (stream: 'stdout' | 'stderr', chunk: Buffer) => {
     if (!reported.has(stream)) { reported.add(stream); debug(`${stream}-received`, { bytes: chunk.length }); }
@@ -100,14 +100,14 @@ export const runCommand: CommandRunner = (executable, args, options) => new Prom
       if (!reported.has(category) && pattern.test(stderr)) { reported.add(category); debug(category); }
     }
     if (Buffer.byteLength(stdout) + Buffer.byteLength(stderr) > 2_000_000) {
-      terminate(new GenerationError('CLI_OUTPUT_LIMIT', `${label} 輸出過大，請減少描述後重試。`));
+      terminate(new GenerationError('CLI_OUTPUT_LIMIT', { key: 'CLI_OUTPUT_TOO_LARGE', params: { label } }));
     }
   };
   child.stdout?.on('data', chunk => collect('stdout', chunk));
   child.stderr?.on('data', chunk => collect('stderr', chunk));
   child.once('error', () => {
-    if (!child.pid) finish(new GenerationError('CLI_UNAVAILABLE', `無法啟動 ${label}。請確認已安裝並可從終端機執行。`, 503));
-    else terminate(new GenerationError('CLI_FAILED', `${label} 程序發生錯誤，請稍後重試。`));
+    if (!child.pid) finish(new GenerationError('CLI_UNAVAILABLE', { key: 'CLI_START_FAILED_TERMINAL', params: { label } }, 503));
+    else terminate(new GenerationError('CLI_FAILED', { key: 'CLI_PROCESS_ERROR', params: { label } }));
   });
   child.once('exit', code => debug('process-exit', { code }));
   child.once('close', code => { debug('process-close', { code }); finish(terminalError, code); });
@@ -136,8 +136,8 @@ export async function createCodexProvider(options: CodexOptions = {}): Promise<M
   const available = await inspectCodex({ ...options, executable, runner });
   let model = options.model?.trim() || 'CLI default';
   const run = async <T>(task: ModelTask<T>, signal: AbortSignal): Promise<T> => {
-      if (!available.installed) throw new GenerationError('CLI_UNAVAILABLE', '找不到可用的 Codex CLI。請先安裝，或設定 CODEX_CLI_PATH 指向執行檔。', 503);
-      if (!available.loggedIn) throw new GenerationError('CLI_NOT_LOGGED_IN', 'Codex CLI 尚未登入。請在終端機執行 codex login，再重新啟動工作台。', 503);
+      if (!available.installed) throw new GenerationError('CLI_UNAVAILABLE', { key: 'CODEX_NOT_FOUND' }, 503);
+      if (!available.loggedIn) throw new GenerationError('CLI_NOT_LOGGED_IN', { key: 'CODEX_NOT_LOGGED_IN' }, 503);
       const temporary = await mkdtemp(path.join(tmpdir(), 'forgehand-model-'));
       let cleanupSafe = true;
       try {
@@ -162,11 +162,11 @@ export async function createCodexProvider(options: CodexOptions = {}): Promise<M
         // No session IDs, raw diagnostics, working paths or auth text escape.
         const reportedModel = result.stderr.match(/^model:\s*([a-zA-Z0-9._:/-]+)\s*$/m)?.[1];
         if (reportedModel) model = reportedModel;
-        if (result.code !== 0) throw new GenerationError('CLI_FAILED', 'Codex CLI 無法完成生成。請確認登入、網路與所選模型後重試。');
+        if (result.code !== 0) throw new GenerationError('CLI_FAILED', { key: 'CODEX_GENERATION_FAILED' });
         const info = await stat(outputFile).catch(() => null);
-        if (!info || info.size > 1_000_000) throw new GenerationError('INVALID_MODEL', 'Codex CLI 未提供可用的模型資料，請重試。');
+        if (!info || info.size > 1_000_000) throw new GenerationError('INVALID_MODEL', { key: 'CODEX_MODEL_DATA_MISSING' });
         try { return task.parse(JSON.parse(await readFile(outputFile, 'utf8'))); }
-        catch { throw new GenerationError('INVALID_MODEL', 'Codex CLI 模型資料未通過驗證，上一個成功模型會保留。'); }
+        catch { throw new GenerationError('INVALID_MODEL', { key: 'CODEX_MODEL_DATA_INVALID_KEEP' }); }
       } catch (error) {
         // In the exceptional case where OS termination itself fails, preserve
         // the non-secret temporary directory until that process is stopped.

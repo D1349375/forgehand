@@ -7,7 +7,9 @@
  * committed files plus Task 2's own edits (server/agent.ts lost three lines to server/i18n/instructions.ts).
  * Files that other sessions had changed but not committed contributed their committed lines, and none of them
  * had a different count. A file that is not listed has a baseline of 0.
- * Task 3 (part a, shared/): every shared/ entry was removed because its count reached 0. Total now: 514 lines in 51 files.
+ * Task 3 (part a, shared/): every shared/ entry was removed because its count reached 0. Total then: 514 lines in 51 files.
+ * Task 3 (part b, server/): every server/ entry was removed because its count reached 0. The one line left in
+ * server/provider.ts (the edit rule's Chinese words for "this", english-ui R23) is an allowed entry in i18n-scan.test.ts.
  *
  * What the scan does with it: a file whose count is above its baseline fails, and so does a file that is not
  * listed and has any stray line, so new Chinese text cannot get in. A count below the baseline passes and prints
@@ -19,31 +21,6 @@
  */
 export const SCAN_BASELINE: Readonly<Record<string, number>> = Object.freeze({
   'index.html': 2,
-  'server/agent-tools.ts': 9,
-  'server/agent.ts': 19,
-  'server/app-server.ts': 40,
-  'server/app.ts': 20,
-  'server/claude.ts': 8,
-  'server/codex.ts': 13,
-  'server/index.ts': 8,
-  'server/model-host.ts': 5,
-  'server/provider.ts': 13,
-  'server/tools/create-joint.ts': 4,
-  'server/tools/edit-design.ts': 2,
-  'server/tools/explode-view.ts': 2,
-  'server/tools/generate-design.ts': 2,
-  'server/tools/get-project-state.ts': 3,
-  'server/tools/helpers.ts': 3,
-  'server/tools/joint-helpers.ts': 14,
-  'server/tools/prepare-export.ts': 4,
-  'server/tools/remove-joint.ts': 2,
-  'server/tools/remove-object.ts': 2,
-  'server/tools/select-parts.ts': 3,
-  'server/tools/set-active-object.ts': 3,
-  'server/tools/set-camera-image.ts': 3,
-  'server/tools/set-material.ts': 4,
-  'server/tools/set-transform.ts': 3,
-  'server/tools/update-joint.ts': 5,
   'src/App.tsx': 68,
   'src/agent/AgentPanel.tsx': 18,
   'src/agent/labels.ts': 3,

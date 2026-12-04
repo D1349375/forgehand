@@ -4,11 +4,11 @@ import {
   activeObject, applyWorkspaceChange, findObject, ObjectIdSchema, WorkspaceError, type SceneObject,
 } from '../../shared/workspace';
 import type { AgentWorkingState } from '../agent-tools';
-import { GenerationError, type ModelProvider } from '../provider';
+import { GenerationError, errorText, type ModelProvider } from '../provider';
+import { TOOL_TEXT } from '../i18n/tools';
+import { quote } from '../../shared/i18n/format';
 
 /** Result helpers shared by every tool. `server/agent-tools.ts` re-exports them. */
-
-export const NO_MODEL_MESSAGE = '目前沒有模型，請先生成設計。';
 
 /**
  * The optional `objectId` argument of the tools that act on one object. Models
@@ -25,12 +25,12 @@ export function fail(tool: string, code: string, message: string): ToolResult {
   return { tool, ok: false, summary: message, detail, stateChange: null };
 }
 
-export function noModel(tool: string): ToolResult {
-  return fail(tool, 'NO_MODEL', NO_MODEL_MESSAGE);
-}
-
 /** The language of the request that started this run: zh-TW unless the route passed another (english-ui R54). */
 export const langOf = (state: AgentWorkingState): Lang => state.lang ?? 'zh-TW';
+
+export function noModel(tool: string, lang: Lang): ToolResult {
+  return fail(tool, 'NO_MODEL', TOOL_TEXT[lang].common.noModel);
+}
 
 /** The detail mode of the request that started this run: concept unless the route passed another (design-fidelity R20). */
 export const detailOf = (state: AgentWorkingState): DetailMode => state.detail ?? 'concept';
@@ -46,12 +46,13 @@ export function isToolResult(value: SceneObject | ToolResult): value is ToolResu
  */
 export function resolveTarget(state: AgentWorkingState, tool: string, objectId?: string | null): SceneObject | ToolResult {
   const { workspace } = state;
-  if (workspace.objects.length === 0) return noModel(tool);
+  const lang = langOf(state);
+  if (workspace.objects.length === 0) return noModel(tool, lang);
   if (objectId === null || objectId === undefined) {
-    return activeObject(workspace) ?? noModel(tool);
+    return activeObject(workspace) ?? noModel(tool, lang);
   }
   return findObject(workspace, objectId)
-    ?? fail(tool, 'UNKNOWN_OBJECT', `工作區沒有 id 為「${objectId}」的物件。`);
+    ?? fail(tool, 'UNKNOWN_OBJECT', TOOL_TEXT[lang].common.unknownObject({ id: quote(lang, objectId) }));
 }
 
 /**
@@ -74,13 +75,13 @@ export function checkedChange(state: AgentWorkingState, tool: string, change: St
     applyWorkspaceChange(state.workspace, workspaceChange);
     return null;
   } catch (error) {
-    if (error instanceof WorkspaceError) return fail(tool, error.code, error.message);
+    if (error instanceof WorkspaceError) return fail(tool, error.code, errorText(error, langOf(state)));
     throw error;
   }
 }
 
 /** The agent loop requires `run`; surface a missing one as a provider error that ends the run. */
 export function requireRun(provider: ModelProvider) {
-  if (!provider.run) throw new GenerationError('SERVICE_ERROR', '模型服務暫時無法完成，請稍後重試。');
+  if (!provider.run) throw new GenerationError('SERVICE_ERROR', { key: 'AGENT_SERVICE_ERROR' });
   return provider.run;
 }

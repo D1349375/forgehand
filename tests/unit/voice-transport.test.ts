@@ -323,6 +323,7 @@ describe('WebRTC transport: the failure codes (design section 9)', () => {
     ['no key', { error: { code: 'VOICE_NOT_CONFIGURED', message: 'x' } }, 503, 'not_configured'],
     ['no access', { error: { code: 'VOICE_NO_ACCESS', message: 'x' } }, 403, 'no_access'],
     ['limit', { error: { code: 'VOICE_LIMIT', message: 'x' } }, 429, 'limit'],
+    ['daily limit', { error: { code: 'DAILY_LIMIT', message: 'x' } }, 429, 'daily_limit'],
     ['busy', { error: { code: 'VOICE_BUSY', message: 'x' } }, 429, 'busy'],
     ['upstream failure', { error: { code: 'VOICE_UNAVAILABLE', message: 'x' } }, 502, 'unavailable'],
     ['unreadable body', 'not an object', 500, 'unavailable'],

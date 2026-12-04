@@ -4,8 +4,10 @@ import type { Lang } from '../shared/i18n/lang';
 import type { PrinterProfile } from '../shared/printer';
 import type { Workspace } from '../shared/workspace';
 import type { ModelProvider } from './provider';
-import { fail } from './tools/helpers';
+import { fail, langOf } from './tools/helpers';
 import { argKeys, argsShapeText, getTool, listTools } from './tools';
+import { TOOL_TEXT } from './i18n/tools';
+import { joinList, quote } from '../shared/i18n/format';
 
 export { fail, noModel, ok } from './tools/helpers';
 
@@ -54,24 +56,27 @@ export async function runTool(
   signal: AbortSignal,
   env: ToolEnv = {},
 ): Promise<ToolResult> {
+  // Tool results are rendered in the language of the run (english-ui R21, R22).
+  const lang = langOf(state);
+  const text = TOOL_TEXT[lang].common;
   const tool = getTool(call.tool);
   if (!tool) {
-    const names = listTools({ scope: 'project', side: 'server' }).map(entry => entry.name).join('、');
-    return fail(call.tool, 'UNKNOWN_TOOL', `沒有名為「${call.tool}」的工具。可用工具：${names}。`);
+    const names = joinList(lang, listTools({ scope: 'project', side: 'server' }).map(entry => entry.name));
+    return fail(call.tool, 'UNKNOWN_TOOL', text.unknownTool({ name: quote(lang, call.tool), tools: names }));
   }
 
   const signature = `${tool.name}(${argsShapeText(tool.args)})`;
   const invalid = (reason: string) =>
-    fail(call.tool, 'INVALID_ARGS', `工具「${tool.name}」的參數無效：${reason}格式：${signature}。`);
+    fail(call.tool, 'INVALID_ARGS', text.invalidArgs({ tool: quote(lang, tool.name), reason, signature }));
 
   let raw: unknown;
   try {
     raw = JSON.parse(call.argsJson);
   } catch {
-    return invalid('argsJson 不是有效的 JSON。');
+    return invalid(text.argReason.notJson);
   }
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
-    return invalid('argsJson 必須是 JSON 物件。');
+    return invalid(text.argReason.notObject);
   }
 
   const parsed = tool.args.safeParse(raw);
@@ -81,10 +86,10 @@ export async function runTool(
     const issue = parsed.error.issues[0];
     const key = issue?.path[0];
     const declared = typeof key === 'string' && argKeys(tool.args).includes(key);
-    if (issue?.code === 'unrecognized_keys') return invalid('包含此工具不接受的參數。');
-    if (declared && !Object.hasOwn(raw, key)) return invalid(`缺少參數 ${key}。`);
-    if (declared) return invalid(`參數 ${key} 的值不正確。`);
-    return invalid('參數格式不符。');
+    if (issue?.code === 'unrecognized_keys') return invalid(text.argReason.unknownKey);
+    if (declared && !Object.hasOwn(raw, key)) return invalid(text.argReason.missingArg({ key: String(key) }));
+    if (declared) return invalid(text.argReason.badValue({ key: String(key) }));
+    return invalid(text.argReason.badFormat);
   }
   return tool.run(parsed.data, {
     state,

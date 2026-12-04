@@ -12,7 +12,10 @@ import type { AgentRequest } from '../../shared/agent';
 import { demoModel } from '../../shared/demo';
 import type { EditPlan } from '../../shared/edit';
 import { hasCjk } from '../../shared/i18n/format';
-import { sceneObject, withModel, workspaceOf } from './agent-fixtures';
+import { workspaceSnapshot } from '../../server/agent';
+import { SERVER_TEXT, serverText, type ServerMessageKey } from '../../server/i18n/errors';
+import { listTools } from '../../server/tools';
+import { sceneObject, stateOver, withModel, workspaceOf } from './agent-fixtures';
 
 /**
  * english-ui Task 2 (design 4.4): the request language reaches the instruction texts of generation, edits and
@@ -266,5 +269,127 @@ describe('the language inside an agent run', () => {
     expect(langOf(withModel())).toBe('zh-TW');
     expect(langOf({ ...withModel(), lang: 'en' })).toBe('en');
     expect(langOf({ ...withModel(), lang: 'zh-TW' })).toBe('zh-TW');
+  });
+});
+
+/** english-ui Task 3 part b (design 5.5): the server's sanitized texts, tool labels and snapshot in both languages. */
+describe('server texts in both languages (english-ui T3)', () => {
+  const params = { label: 'Codex CLI' };
+
+  it('renders every key of the server table in both languages, with English free of Chinese', () => {
+    for (const key of Object.keys(SERVER_TEXT.en) as ServerMessageKey[]) {
+      const zh = serverText({ key, params }, 'zh-TW');
+      const en = serverText({ key, params }, 'en');
+      expect(zh, key).not.toBe('');
+      expect(en, key).not.toBe('');
+      expect(hasCjk(en), key).toBe(false);
+      expect(en, key).not.toBe(zh);
+    }
+  });
+
+  it('answers a provider failure on /api/generate in English, with the same code and status', async () => {
+    const provider = createOpenAIProvider({ apiKey: 'test-key', fetcher: async () => new Response('{}', { status: 401 }) });
+    const app = createApp({ provider });
+    const en = await request(app).post('/api/generate').set('Accept-Language', 'en').send({ prompt: 'a table', requestId: 'fail-en' });
+    const zh = await request(app).post('/api/generate').send({ prompt: 'a table', requestId: 'fail-zh' });
+    expect(en.status).toBe(zh.status);
+    expect(en.status).toBe(502);
+    expect(en.body.error.code).toBe('AUTH_FAILED');
+    expect(zh.body.error.code).toBe('AUTH_FAILED');
+    expect(en.body.error.message).toBe(serverText({ key: 'OPENAI_AUTH_FAILED' }, 'en'));
+    expect(zh.body.error.message).toBe(serverText({ key: 'OPENAI_AUTH_FAILED' }, 'zh-TW'));
+  });
+
+  it('answers an EditError on /api/edit in English: the fixed sentence, then the English reason', async () => {
+    const orphaning: EditPlan = { ...recolor, operations: [{ op: 'remove', partId: 'housing', part: null }] };
+    const { provider } = recordingProvider(orphaning);
+    const response = await request(createApp({ provider })).post('/api/edit').set('Accept-Language', 'en')
+      .send({ instruction: 'remove the housing', requestId: 'edit-en', model: demoModel, selectedPartIds: [] });
+    expect(response.status).toBe(502);
+    expect(response.body.error.code).toBe('INVALID_EDIT');
+    expect(response.body.error.message).toContain('The edit from the model could not be applied. The current model is kept. ');
+    expect(response.body.error.message).toContain('is still attached to a part being deleted');
+  });
+
+  it('answers an agent validation failure on /api/agent in English', async () => {
+    const provider: ModelProvider = { name: 'openai', configured: true, model: 'double', generate: async () => { throw new Error('unused'); } };
+    const response = await request(createApp({ provider })).post('/api/agent').set('Accept-Language', 'en').send({
+      instruction: 'x', requestId: 'agent-en-bad',
+      workspace: { ...workspaceOf(sceneObject('obj-1')), objects: [sceneObject('obj-1'), sceneObject('obj-1')] },
+      tryOn: false, cameraOn: false, history: [],
+    });
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('INVALID_WORKSPACE');
+    expect(response.body.error.message).toBe(serverText({ key: 'AGENT_INVALID_WORKSPACE' }, 'en'));
+  });
+
+  it('renders the status reason in the request language', async () => {
+    const provider: ModelProvider = {
+      name: 'codex', configured: false, model: 'CLI default', statusText: { key: 'APP_SERVER_NOT_READY' },
+      generate: async () => { throw new Error('unused'); },
+    };
+    const app = createApp({ provider });
+    const en = await request(app).get('/api/status').set('Accept-Language', 'en');
+    expect(en.body.reason).toBe(serverText({ key: 'APP_SERVER_NOT_READY' }, 'en'));
+    const zh = await request(app).get('/api/status');
+    expect(zh.body.reason).toBe(serverText({ key: 'APP_SERVER_NOT_READY' }, 'zh-TW'));
+  });
+
+  it('emits English tool labels, summaries and error events in an agent run', async () => {
+    const request_: AgentRequest = {
+      instruction: 'a lamp', requestId: 'run-en', workspace: workspaceOf(), tryOn: false, cameraOn: false, history: [],
+    };
+    const agentStep = (step: unknown) => step;
+    const queue: unknown[] = [
+      agentStep({ type: 'tool_calls', note: null, reply: null, calls: [{ tool: 'generate_design', argsJson: JSON.stringify({ prompt: 'a lamp' }), reason: null }] }),
+      agentStep({ type: 'final', note: null, reply: 'Done.', calls: null }),
+    ];
+    const provider: ModelProvider = {
+      name: 'openai', configured: true, model: 'double',
+      generate: async () => { throw new Error('unused'); },
+      run: async <T>(task: ModelTask<T>) => {
+        if (task.kind === 'design') return task.parse(design);
+        return task.parse(queue.shift());
+      },
+    };
+    const events: Array<{ name: string; data: Record<string, unknown> }> = [];
+    await runAgent(provider, request_, { maxRounds: 4, totalTimeoutMs: 60_000, lang: 'en' },
+      (name, data) => { events.push({ name, data: data as Record<string, unknown> }); }, new AbortController().signal);
+    const tool = events.find(event => event.name === 'tool')!;
+    expect(tool.data.label).toBe('Generate design');
+    const result = events.find(event => event.name === 'result')!;
+    const summary = String(result.data.summary);
+    expect(summary).toMatch(/^Generated “.+” \(object id: .+\)\.$/);
+  });
+
+  it('emits the English error text when the agent run fails', async () => {
+    const provider: ModelProvider = {
+      name: 'codex', configured: true, model: 'double', generate: async () => { throw new Error('unused'); },
+      run: async () => { throw new GenerationError('CLI_FAILED', { key: 'CODEX_GENERATION_FAILED' }); },
+    };
+    const events: Array<{ name: string; data: Record<string, unknown> }> = [];
+    await runAgent(provider, { instruction: 'a lamp', requestId: 'run-fail', workspace: workspaceOf(), tryOn: false, cameraOn: false, history: [] },
+      { maxRounds: 2, totalTimeoutMs: 60_000, lang: 'en' }, (name, data) => { events.push({ name, data: data as Record<string, unknown> }); },
+      new AbortController().signal);
+    const error = events.find(event => event.name === 'error')!;
+    expect(error.data.message).toBe(serverText({ key: 'CODEX_GENERATION_FAILED' }, 'en'));
+  });
+
+  it('renders the workspace snapshot in English for lang en and in zh-TW otherwise', () => {
+    const state = stateOver(workspaceOf(sceneObject('obj-1')));
+    const en = workspaceSnapshot({ ...state, lang: 'en' });
+    expect(en).toContain('The workspace has 1 objects (limit 8):');
+    expect(en).toContain(' parts, position ');
+    expect(en).toContain('Detail mode setting: concept.');
+    expect(workspaceSnapshot(state)).toContain('工作區共 1 個物件（上限 8）：');
+  });
+
+  it('gives every registered tool a display name of 1 to 40 characters in both languages', () => {
+    for (const tool of listTools()) {
+      for (const lang of ['zh-TW', 'en'] as const) {
+        expect(tool.label[lang].length, `${tool.name} ${lang}`).toBeGreaterThanOrEqual(1);
+        expect(tool.label[lang].length, `${tool.name} ${lang}`).toBeLessThanOrEqual(40);
+      }
+    }
   });
 });

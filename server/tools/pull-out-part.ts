@@ -3,6 +3,7 @@ import type { PullOutDetail, StateChange } from '../../shared/agent';
 import { PartIdSchema } from '../../shared/model';
 import { pullOutCheck } from '../../shared/pull-out';
 import { MAX_OBJECTS } from '../../shared/workspace';
+import { localized } from '../../shared/i18n/define';
 import { PULL_OUT_TEXT } from '../i18n/pull-out';
 import { checkedChange, fail, isToolResult, langOf, ok, OptionalObjectIdSchema, resolveTarget } from './helpers';
 import { defineTool } from './registry';
@@ -14,7 +15,7 @@ import { defineTool } from './registry';
 export const pullOutPartTool = defineTool({
   name: 'pull_out_part',
   // The registry wants one label; the table holds both languages and the label is shown in Traditional Chinese.
-  label: PULL_OUT_TEXT['zh-TW'].label,
+  label: localized(PULL_OUT_TEXT['zh-TW'].label, PULL_OUT_TEXT.en.label),
   category: 'assembly',
   description: 'takes a part (partId) with its child parts out of its object (objectId, default: the active object) and makes it a new object. A part joined to anything outside it stays where it is, and its joints then connect the two objects; otherwise the new object is placed next to the original. The original stays active. Use it to separate a part, print it separately, give it another material, or join it to another part of the same design. The user can undo it. Errors: NO_MODEL, UNKNOWN_OBJECT, UNKNOWN_PART, WHOLE_OBJECT, OBJECT_LIMIT.',
   args: z.strictObject({ partId: PartIdSchema, objectId: OptionalObjectIdSchema }),

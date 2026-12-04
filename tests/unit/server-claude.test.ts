@@ -82,7 +82,7 @@ describe('Claude Code CLI provider (subprocess adapter test doubles)', () => {
   });
 
   it('is selectable through the shared model host', async () => {
-    await expect(createModelHost({ MODEL_PROVIDER: 'other' })).rejects.toThrow(/codex、claude 或 openai/);
+    await expect(createModelHost({ MODEL_PROVIDER: 'other' })).rejects.toThrow(/codex, claude or openai/);
     const host = await createModelHost({ MODEL_PROVIDER: 'claude', CLAUDE_CLI_PATH: path.join('missing-dir', 'claude-missing.exe'), CLAUDE_MODEL: 'claude-test-model' });
     expect(host).toMatchObject({ name: 'claude', configured: false, model: 'claude-test-model' });
   });

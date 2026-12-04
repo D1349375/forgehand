@@ -1,19 +1,42 @@
-import { validateEditPlan, type DetailMode, type EditPlan } from '../shared/edit';
-import { validateDesign, type GeneratedDesign, type ModelSpec } from '../shared/model';
+import { EditError, editErrorText, validateEditPlan, type DetailMode, type EditPlan } from '../shared/edit';
+import { ModelError, modelErrorText, validateDesign, type GeneratedDesign, type ModelSpec } from '../shared/model';
 import type { Lang } from '../shared/i18n/lang';
 import { designJsonSchema, editJsonSchema } from '../shared/schema';
 import { referenceLines } from '../shared/standard-parts';
+import { WorkspaceError, workspaceErrorText } from '../shared/workspace';
 import { LANGUAGE_LINE } from './i18n/instructions';
+import { serverText, serverTextZh, type ServerText } from './i18n/errors';
 
 export const DEFAULT_MODEL = 'gpt-5.4-mini';
 export type { DetailMode };
 export const GENERATOR_VERSION = 'controlled-primitives/1.1.0';
 
+/**
+ * A failure that may be shown to the user. `message` is the zh-TW rendering (existing assertions read it);
+ * `text` is the key to render with the request language (english-ui R20). A plain string message has no
+ * key and is only used by test fakes.
+ */
 export class GenerationError extends Error {
-  constructor(public code: string, message: string, public status: number = 502) {
-    super(message);
+  readonly text: ServerText | null;
+  constructor(public code: string, message: string | ServerText, public status: number = 502) {
+    super(typeof message === 'string' ? message : serverTextZh(message));
     this.name = 'GenerationError';
+    this.text = typeof message === 'string' ? null : message;
   }
+}
+
+/**
+ * The sanitized text of any error in the request language: a `GenerationError` renders its key, an
+ * `EditError`, `ModelError` or `WorkspaceError` renders its code with the matching table, and anything
+ * else gets the service message. Zod or provider text is never returned (R46).
+ */
+export function errorText(error: unknown, lang: Lang): string {
+  if (error instanceof GenerationError && error.text) return serverText(error.text, lang);
+  if (error instanceof GenerationError) return error.message;
+  if (error instanceof EditError) return editErrorText({ code: error.code, params: error.params }, lang);
+  if (error instanceof ModelError) return modelErrorText({ code: error.code, params: error.params }, lang);
+  if (error instanceof WorkspaceError) return workspaceErrorText(error.code, lang);
+  return serverText({ key: 'MODEL_SERVICE_ERROR' }, lang);
 }
 
 export interface ModelProvider {
@@ -21,7 +44,8 @@ export interface ModelProvider {
   readonly configured: boolean;
   readonly model: string;
   readonly transport?: 'app-server' | 'exec' | 'print' | 'responses';
-  readonly statusMessage?: string;
+  /** Why the service is not ready, as a key; `/api/status` renders it in the request language (R20). */
+  readonly statusText?: ServerText;
   /** `lang` is the language the request asked for; absent means zh-TW (english-ui R19). */
   generate(prompt: string, signal: AbortSignal, lang?: Lang): Promise<GeneratedDesign>;
   /** Runs any structured model task; generation is the `design` task. */
@@ -126,7 +150,7 @@ export function createOpenAIProvider(options: { apiKey?: string; model?: string;
   const key = options.apiKey?.trim();
   const fetcher = options.fetcher ?? fetch;
   const run = async <T>(task: ModelTask<T>, signal: AbortSignal): Promise<T> => {
-      if (!key) throw new GenerationError('NOT_CONFIGURED', '尚未設定模型服務。請在伺服器的 .env 設定 OPENAI_API_KEY，再重新啟動。', 503);
+      if (!key) throw new GenerationError('NOT_CONFIGURED', { key: 'OPENAI_NOT_CONFIGURED' }, 503);
       const timeout = AbortSignal.timeout(options.timeoutMs ?? 180_000);
       try {
         const response = await fetcher('https://api.openai.com/v1/responses', {
@@ -143,29 +167,29 @@ export function createOpenAIProvider(options: { apiKey?: string; model?: string;
           }),
         });
         if (!response.ok) {
-          if (response.status === 401 || response.status === 403) throw new GenerationError('AUTH_FAILED', '模型服務驗證失敗。請檢查伺服器金鑰與模型存取權限。');
-          if (response.status === 429) throw new GenerationError('RATE_LIMITED', '模型服務暫時達到用量或頻率限制，請稍後重試。', 429);
-          if (response.status === 404) throw new GenerationError('MODEL_UNAVAILABLE', '設定的模型目前無法使用，請檢查 OPENAI_MODEL 與帳戶權限。');
-          throw new GenerationError('SERVICE_ERROR', '模型服務暫時無法完成生成，請稍後重試。');
+          if (response.status === 401 || response.status === 403) throw new GenerationError('AUTH_FAILED', { key: 'OPENAI_AUTH_FAILED' });
+          if (response.status === 429) throw new GenerationError('RATE_LIMITED', { key: 'OPENAI_RATE_LIMITED' }, 429);
+          if (response.status === 404) throw new GenerationError('MODEL_UNAVAILABLE', { key: 'OPENAI_MODEL_UNAVAILABLE' });
+          throw new GenerationError('SERVICE_ERROR', { key: 'MODEL_SERVICE_ERROR' });
         }
         const data = await response.json() as { status?: string; output?: Array<{ type?: string; content?: Array<{ type?: string; text?: string }> }> };
-        if (data.status === 'incomplete') throw new GenerationError('INCOMPLETE', '模型回覆未完成。請減少零件或細節後重試。');
-        if (data.status !== 'completed') throw new GenerationError('SERVICE_ERROR', '模型服務尚未完成生成，請稍後重試。');
-        if (!Array.isArray(data.output)) throw new GenerationError('INVALID_MODEL', '模型服務未提供可用的結構資料，請重試。');
+        if (data.status === 'incomplete') throw new GenerationError('INCOMPLETE', { key: 'MODEL_INCOMPLETE' });
+        if (data.status !== 'completed') throw new GenerationError('SERVICE_ERROR', { key: 'MODEL_NOT_FINISHED' });
+        if (!Array.isArray(data.output)) throw new GenerationError('INVALID_MODEL', { key: 'MODEL_NO_STRUCTURE' });
         if (data.output.some(item => item.type === 'message' && item.content?.some(content => content.type === 'refusal'))) {
-          throw new GenerationError('REFUSED', '模型服務無法處理這次描述。請換個描述再試。', 422);
+          throw new GenerationError('REFUSED', { key: 'MODEL_REFUSED' }, 422);
         }
         const output = data.output.filter(item => item.type === 'message').flatMap(item => item.content ?? [])
           .filter(content => content.type === 'output_text').map(content => content.text ?? '').join('');
         try { return task.parse(JSON.parse(output)); }
-        catch { throw new GenerationError('INVALID_MODEL', '模型資料未通過驗證，上一個成功模型會保留。請修改描述後重試。'); }
+        catch { throw new GenerationError('INVALID_MODEL', { key: 'MODEL_DATA_INVALID_KEEP' }); }
       } catch (error) {
         if (error instanceof GenerationError) throw error;
         if (signal.aborted || timeout.aborted) {
-          throw new GenerationError('TIMEOUT', '模型服務回應逾時，請稍後重試或減少零件。', 504);
+          throw new GenerationError('TIMEOUT', { key: 'MODEL_TIMEOUT' }, 504);
         }
         // Never expose provider error bodies, network details, prompts, or keys.
-        throw new GenerationError('SERVICE_ERROR', '模型服務暫時無法完成生成，請稍後重試。');
+        throw new GenerationError('SERVICE_ERROR', { key: 'MODEL_SERVICE_ERROR' });
       }
   };
   return { name: 'openai', configured: Boolean(key), model, run, generate: (prompt, signal, lang) => run(designTask(prompt, lang ?? 'zh-TW'), signal) };

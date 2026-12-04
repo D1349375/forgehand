@@ -14,6 +14,7 @@ import { PartIdSchema, type ModelSpec } from '../../shared/model';
 import { applyWorkspaceChange, type Workspace } from '../../shared/workspace';
 import type { AgentWorkingState } from '../agent-tools';
 import { BODY_FIT_TEXT } from '../i18n/body-fit';
+import { localized } from '../../shared/i18n/define';
 import { editTask } from '../provider';
 import {
   checkedChange, detailOf, fail, isToolResult, langOf, ok, OptionalObjectIdSchema, requireRun, resolveTarget, switchTo,
@@ -96,7 +97,7 @@ function jointsFollow(ws: Workspace, objectId: string): boolean {
 export const fitToBody = defineTool({
   name: 'fit_to_body',
   // The registry wants one label; the table holds both languages and the label is shown in Traditional Chinese.
-  label: BODY_FIT_TEXT['zh-TW'].fit.label,
+  label: localized(BODY_FIT_TEXT['zh-TW'].fit.label, BODY_FIT_TEXT.en.fit.label),
   category: 'body',
   description: 'sizes the ring of an object (objectId, default: the active object) to the wrist measured in the fit panel: inner perimeter = wrist + clearance (clearance: snug, comfort or loose; or clearanceMm; default the panel clearance). A tube or torus ring is resized directly; other shapes go to the edit model. Needs a wrist measurement (the user measures it; you cannot). Returns the fit before and after. Errors: NO_MODEL, UNKNOWN_OBJECT, NO_MEASUREMENT, NO_RING, FIT_OUT_OF_RANGE.',
   args: z.strictObject({

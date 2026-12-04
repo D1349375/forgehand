@@ -1,0 +1,211 @@
+import { defineText, type Localized } from '../../shared/i18n/define';
+import type { Lang } from '../../shared/i18n/lang';
+
+/**
+ * Every sanitized text the server sends to the browser, to the agent event stream or into a
+ * `GenerationError` (english-ui R20, design 5.2). One key per distinct text: keys are not codes, because
+ * one code can have several texts. A key with `{ label }` names a CLI (for example "Codex CLI").
+ * Brand words (Forgehand, Codex CLI, Claude Code CLI, OpenAI API) and CLI commands stay as they are.
+ * The zh-TW side is the text as it was in the source before this table (R45).
+ */
+export const SERVER_TEXT = defineText({
+  'zh-TW': {
+    ORIGIN_REJECTED_LOCAL: '只接受本機工作台的請求。',
+    ORIGIN_INVALID: '請求來源無效。',
+    INVALID_REQUEST_GENERATE: '請輸入 1–4000 字的物件描述，並使用有效的請求識別碼。',
+    INVALID_REQUEST_EDIT: '請輸入 1–4000 字的修改指示，並附上目前模型。',
+    INVALID_REQUEST_AGENT: '請輸入 1–4000 字的指示，並附上目前工作區、顯示狀態與有效的請求識別碼。',
+    INVALID_JSON: '請求格式無效，請重新送出。',
+    REQUEST_TOO_LARGE: '請求過大，請縮短物件描述。',
+    NOT_FOUND: '找不到此服務。',
+    BUSY: '目前已有多個生成請求，請稍後重試。',
+    AGENT_INVALID_WORKSPACE: '目前工作區資料無效，無法處理這次請求。',
+    MODEL_INVALID_CURRENT: '目前模型資料無效，無法修改。',
+    SELECTION_NOT_IN_MODEL: '選取的零件不在目前模型中，請重新選取。',
+    EDIT_UNSUPPORTED: '目前的模型服務不支援文字修改。',
+    EDIT_INVALID_RESULT: '模型回覆的修改無法套用，目前模型已保留。',
+    EDIT_INVALID_REASON: (p: { reason: string }) => `模型回覆的修改無法套用，目前模型已保留。${p.reason}`,
+    MODEL_TIMEOUT: '模型服務回應逾時，請稍後重試或減少零件。',
+    MODEL_SERVICE_ERROR: '模型服務暫時無法完成生成，請稍後重試。',
+    AGENT_SERVICE_ERROR: '模型服務暫時無法完成，請稍後重試。',
+    MODEL_DATA_INVALID_KEEP: '模型資料未通過驗證，上一個成功模型會保留。請修改描述後重試。',
+    MODEL_DATA_TOO_LARGE: '模型資料過大，請減少零件後重試。',
+    GENERATION_CANCELLED: '這次生成已取消。',
+    AGENT_TIMEOUT: '這次請求已逾時，請稍後重試或簡化任務。',
+    AGENT_UNFINISHED_ROUNDS: '這次請求進行了多輪對話，但尚未完成，請調整指示或簡化任務。',
+    AGENT_INVALID_RESPONSE: '模型回應格式無效，請稍後重試。',
+    OPENAI_NOT_CONFIGURED: '尚未設定模型服務。請在伺服器的 .env 設定 OPENAI_API_KEY，再重新啟動。',
+    OPENAI_AUTH_FAILED: '模型服務驗證失敗。請檢查伺服器金鑰與模型存取權限。',
+    OPENAI_RATE_LIMITED: '模型服務暫時達到用量或頻率限制，請稍後重試。',
+    OPENAI_MODEL_UNAVAILABLE: '設定的模型目前無法使用，請檢查 OPENAI_MODEL 與帳戶權限。',
+    MODEL_INCOMPLETE: '模型回覆未完成。請減少零件或細節後重試。',
+    MODEL_NOT_FINISHED: '模型服務尚未完成生成，請稍後重試。',
+    MODEL_NO_STRUCTURE: '模型服務未提供可用的結構資料，請重試。',
+    MODEL_REFUSED: '模型服務無法處理這次描述。請換個描述再試。',
+    CLI_START_FAILED_PATH: (p: { label: string }) => `無法啟動 ${p.label}。請確認安裝路徑與執行權限。`,
+    CLI_START_FAILED_TERMINAL: (p: { label: string }) => `無法啟動 ${p.label}。請確認已安裝並可從終端機執行。`,
+    CLI_STOP_UNCONFIRMED: (p: { label: string }) => `無法確認 ${p.label} 已停止。請先關閉殘留的 CLI 程序再重試。`,
+    CLI_TIMEOUT: (p: { label: string }) => `${p.label} 回應逾時，請稍後重試或減少零件。`,
+    CLI_OUTPUT_TOO_LARGE: (p: { label: string }) => `${p.label} 輸出過大，請減少描述後重試。`,
+    CLI_PROCESS_ERROR: (p: { label: string }) => `${p.label} 程序發生錯誤，請稍後重試。`,
+    CODEX_NOT_FOUND: '找不到可用的 Codex CLI。請先安裝，或設定 CODEX_CLI_PATH 指向執行檔。',
+    CODEX_NOT_LOGGED_IN: 'Codex CLI 尚未登入。請在終端機執行 codex login，再重新啟動工作台。',
+    CODEX_NOT_LOGGED_IN_SHORT: 'Codex CLI 尚未登入。請執行 codex login 後重新啟動工作台。',
+    CODEX_GENERATION_FAILED: 'Codex CLI 無法完成生成。請確認登入、網路與所選模型後重試。',
+    CODEX_MODEL_DATA_MISSING: 'Codex CLI 未提供可用的模型資料，請重試。',
+    CODEX_MODEL_DATA_INVALID_KEEP: 'Codex CLI 模型資料未通過驗證，上一個成功模型會保留。',
+    CODEX_NOT_READY: 'Codex CLI 長駐連線尚未準備就緒，請檢查登入與版本後重啟工作台。',
+    CLAUDE_NOT_FOUND: '找不到可用的 Claude Code CLI。請先安裝，或設定 CLAUDE_CLI_PATH 指向 claude.exe。',
+    CLAUDE_NOT_LOGGED_IN: 'Claude Code CLI 尚未登入。請在終端機執行 claude auth login，再重新啟動工作台。',
+    CLAUDE_GENERATION_FAILED: 'Claude Code CLI 無法完成生成。請確認登入、網路與所選模型後重試。',
+    CLAUDE_RATE_LIMITED: 'Claude Code CLI 暫時達到用量或頻率限制，請稍後重試。',
+    CLAUDE_AUTH_FAILED: 'Claude Code CLI 驗證失敗。請重新登入後重試。',
+    CLAUDE_BUDGET_LIMIT: '這次生成超過單次費用上限，請簡化描述後重試。',
+    CLAUDE_MODEL_DATA_INVALID_KEEP: 'Claude Code CLI 模型資料未通過驗證，上一個成功模型會保留。',
+    APP_SERVER_START_FAILED: '無法啟動 Codex app-server。請檢查安裝路徑與執行權限。',
+    APP_SERVER_PROTOCOL_FAILED: 'Codex app-server 通訊失敗，已停止連線。',
+    APP_SERVER_CONNECTION_CLOSED: 'Codex app-server 連線已關閉，請重新啟動工作台。',
+    APP_SERVER_UNAVAILABLE: 'Codex app-server 無法執行，請檢查安裝與權限。',
+    APP_SERVER_STOPPED: 'Codex app-server 已停止，請重新啟動工作台。',
+    APP_SERVER_STOPPED_SHORT: 'Codex app-server 已停止。',
+    APP_SERVER_REPLY_TOO_LARGE: 'Codex app-server 回覆過大，已停止連線。',
+    APP_SERVER_BAD_DATA: 'Codex app-server 傳回無效的通訊資料。',
+    APP_SERVER_REPLY_NO_RESULT: 'Codex app-server 回覆缺少結果。',
+    APP_SERVER_RPC_FAILED: 'Codex app-server 無法完成這個操作，請檢查 CLI 版本與設定。',
+    APP_SERVER_MESSAGE_TOO_LARGE: '模型描述或結構定義過大。',
+    APP_SERVER_CONNECTION_BROKEN: 'Codex app-server 連線已中斷。',
+    APP_SERVER_BUSY: 'Codex app-server 待處理操作過多。',
+    APP_SERVER_OPERATION_TIMEOUT: 'Codex app-server 操作逾時，請重新啟動工作台。',
+    APP_SERVER_TERMINATION_UNCONFIRMED: '無法確認 Codex app-server 已停止，請先關閉殘留程序。',
+    APP_SERVER_CANCEL_UNCONFIRMED: 'Codex app-server 未確認取消，已停止連線。請重新啟動工作台。',
+    APP_SERVER_INTERRUPT_FAILED: 'Codex app-server 無法確認取消，已停止連線。',
+    APP_SERVER_TOOL_DENIED: '這次生成要求了未支援的工具，已取消。',
+    APP_SERVER_TOOL_DENIED_ITEM: '這次生成出現未支援的工具或執行項目，已取消。',
+    APP_SERVER_TOOL_DENIED_RESULT: '這次生成包含未支援的工具項目，結果未採用。',
+    APP_SERVER_NOT_COMPLETED: 'Codex app-server 未完成生成，請重試。',
+    APP_SERVER_NO_MODEL_TEXT: 'Codex app-server 未提供完整模型資料。',
+    APP_SERVER_ISOLATION_TOOLS: 'Codex app-server 的工具隔離設定未通過核對，已停用此連線。',
+    APP_SERVER_MCP_ENABLED: 'Codex app-server 仍有啟用中的 MCP 設定，已停用生成。',
+    APP_SERVER_MCP_CONNECTED: 'Codex app-server 仍有 MCP 連線，已停用生成。',
+    APP_SERVER_GENERATION_TIMEOUT: 'Codex app-server 生成逾時，請減少零件後重試。',
+    APP_SERVER_THREAD_MISMATCH: 'Codex app-server 回覆的工作識別不一致，已停止連線。',
+    APP_SERVER_MODEL_DATA_INVALID_KEEP: 'Codex app-server 模型資料未通過驗證，上一個成功模型會保留。',
+    APP_SERVER_STATE_UNKNOWN: 'Codex app-server 未能確認工作狀態，已取消。',
+    APP_SERVER_INIT_FAILED: 'Codex app-server 初始化失敗，請檢查 CLI 版本與登入狀態。',
+    APP_SERVER_ISOLATION_BROKEN: 'Codex app-server 的執行環境未通過隔離核對，已停止連線。',
+    APP_SERVER_NOT_READY: 'Codex CLI 長駐連線尚未準備就緒，請檢查登入與版本後重啟工作台。',
+  },
+  en: {
+    ORIGIN_REJECTED_LOCAL: 'Only requests from the local workbench are accepted.',
+    ORIGIN_INVALID: 'The request origin is not valid.',
+    INVALID_REQUEST_GENERATE: 'Enter an object description of 1 to 4000 characters, with a valid request ID.',
+    INVALID_REQUEST_EDIT: 'Enter an edit instruction of 1 to 4000 characters, and send the current model.',
+    INVALID_REQUEST_AGENT: 'Enter an instruction of 1 to 4000 characters, and send the current workspace, the display state and a valid request ID.',
+    INVALID_JSON: 'The request format is not valid. Send it again.',
+    REQUEST_TOO_LARGE: 'The request is too large. Shorten the object description.',
+    NOT_FOUND: 'This service was not found.',
+    BUSY: 'Several generation requests are already running. Try again later.',
+    AGENT_INVALID_WORKSPACE: 'The current workspace data is not valid, so this request cannot be handled.',
+    MODEL_INVALID_CURRENT: 'The current model data is not valid, so it cannot be edited.',
+    SELECTION_NOT_IN_MODEL: 'The selected parts are not in the current model. Select them again.',
+    EDIT_UNSUPPORTED: 'The current model service does not support text edits.',
+    EDIT_INVALID_RESULT: 'The edit from the model could not be applied. The current model is kept.',
+    EDIT_INVALID_REASON: (p: { reason: string }) => `The edit from the model could not be applied. The current model is kept. ${p.reason}`,
+    MODEL_TIMEOUT: 'The model service did not respond in time. Try again later or use fewer parts.',
+    MODEL_SERVICE_ERROR: 'The model service could not finish the generation. Try again later.',
+    AGENT_SERVICE_ERROR: 'The model service could not finish. Try again later.',
+    MODEL_DATA_INVALID_KEEP: 'The model data did not pass validation. The last successful model is kept. Change the description and try again.',
+    MODEL_DATA_TOO_LARGE: 'The model data was too large. Use fewer parts and try again.',
+    GENERATION_CANCELLED: 'This generation was cancelled.',
+    AGENT_TIMEOUT: 'This request timed out. Try again later or simplify the task.',
+    AGENT_UNFINISHED_ROUNDS: 'This request went through several rounds but did not finish. Change the instruction or simplify the task.',
+    AGENT_INVALID_RESPONSE: 'The model reply format is not valid. Try again later.',
+    OPENAI_NOT_CONFIGURED: 'The model service is not set up yet. Set OPENAI_API_KEY in the server .env file, then restart.',
+    OPENAI_AUTH_FAILED: 'The model service could not verify access. Check the server key and the model access rights.',
+    OPENAI_RATE_LIMITED: 'The model service has reached its usage or rate limit for now. Try again later.',
+    OPENAI_MODEL_UNAVAILABLE: 'The configured model is not available right now. Check OPENAI_MODEL and the account access.',
+    MODEL_INCOMPLETE: 'The model reply was not complete. Use fewer parts or less detail, then try again.',
+    MODEL_NOT_FINISHED: 'The model service has not finished the generation yet. Try again later.',
+    MODEL_NO_STRUCTURE: 'The model service returned no usable structured data. Try again.',
+    MODEL_REFUSED: 'The model service cannot handle this description. Try a different description.',
+    CLI_START_FAILED_PATH: (p: { label: string }) => `${p.label} could not be started. Check the install path and the run permission.`,
+    CLI_START_FAILED_TERMINAL: (p: { label: string }) => `${p.label} could not be started. Check that it is installed and runs from a terminal.`,
+    CLI_STOP_UNCONFIRMED: (p: { label: string }) => `Could not confirm that ${p.label} stopped. Close the leftover CLI process, then try again.`,
+    CLI_TIMEOUT: (p: { label: string }) => `${p.label} did not respond in time. Try again later or use fewer parts.`,
+    CLI_OUTPUT_TOO_LARGE: (p: { label: string }) => `${p.label} output was too large. Shorten the description and try again.`,
+    CLI_PROCESS_ERROR: (p: { label: string }) => `${p.label} process failed. Try again later.`,
+    CODEX_NOT_FOUND: 'No usable Codex CLI was found. Install it, or set CODEX_CLI_PATH to the executable.',
+    CODEX_NOT_LOGGED_IN: 'Codex CLI is not logged in. Run codex login in a terminal, then restart the workbench.',
+    CODEX_NOT_LOGGED_IN_SHORT: 'Codex CLI is not logged in. Run codex login, then restart the workbench.',
+    CODEX_GENERATION_FAILED: 'Codex CLI could not finish the generation. Check the login, the network and the selected model, then try again.',
+    CODEX_MODEL_DATA_MISSING: 'Codex CLI returned no usable model data. Try again.',
+    CODEX_MODEL_DATA_INVALID_KEEP: 'Codex CLI model data did not pass validation. The last successful model is kept.',
+    CODEX_NOT_READY: 'The Codex CLI long-running connection is not ready. Check the login and the version, then restart the workbench.',
+    CLAUDE_NOT_FOUND: 'No usable Claude Code CLI was found. Install it, or set CLAUDE_CLI_PATH to claude.exe.',
+    CLAUDE_NOT_LOGGED_IN: 'Claude Code CLI is not logged in. Run claude auth login in a terminal, then restart the workbench.',
+    CLAUDE_GENERATION_FAILED: 'Claude Code CLI could not finish the generation. Check the login, the network and the selected model, then try again.',
+    CLAUDE_RATE_LIMITED: 'Claude Code CLI has reached its usage or rate limit for now. Try again later.',
+    CLAUDE_AUTH_FAILED: 'Claude Code CLI could not verify access. Log in again, then try again.',
+    CLAUDE_BUDGET_LIMIT: 'This generation went over the cost limit for one run. Simplify the description and try again.',
+    CLAUDE_MODEL_DATA_INVALID_KEEP: 'Claude Code CLI model data did not pass validation. The last successful model is kept.',
+    APP_SERVER_START_FAILED: 'Codex app-server could not be started. Check the install path and the run permission.',
+    APP_SERVER_PROTOCOL_FAILED: 'Codex app-server communication failed, and the connection was stopped.',
+    APP_SERVER_CONNECTION_CLOSED: 'The Codex app-server connection is closed. Restart the workbench.',
+    APP_SERVER_UNAVAILABLE: 'Codex app-server cannot run. Check the installation and the permissions.',
+    APP_SERVER_STOPPED: 'Codex app-server has stopped. Restart the workbench.',
+    APP_SERVER_STOPPED_SHORT: 'Codex app-server has stopped.',
+    APP_SERVER_REPLY_TOO_LARGE: 'The Codex app-server reply was too large, and the connection was stopped.',
+    APP_SERVER_BAD_DATA: 'Codex app-server sent invalid communication data.',
+    APP_SERVER_REPLY_NO_RESULT: 'The Codex app-server reply has no result.',
+    APP_SERVER_RPC_FAILED: 'Codex app-server could not complete this operation. Check the CLI version and the settings.',
+    APP_SERVER_MESSAGE_TOO_LARGE: 'The model description or the structure definition is too large.',
+    APP_SERVER_CONNECTION_BROKEN: 'The Codex app-server connection was broken.',
+    APP_SERVER_BUSY: 'Codex app-server has too many pending operations.',
+    APP_SERVER_OPERATION_TIMEOUT: 'The Codex app-server operation timed out. Restart the workbench.',
+    APP_SERVER_TERMINATION_UNCONFIRMED: 'Could not confirm that Codex app-server stopped. Close any leftover process first.',
+    APP_SERVER_CANCEL_UNCONFIRMED: 'Codex app-server did not confirm the cancellation, so the connection was stopped. Restart the workbench.',
+    APP_SERVER_INTERRUPT_FAILED: 'Codex app-server could not confirm the cancellation, so the connection was stopped.',
+    APP_SERVER_TOOL_DENIED: 'This generation asked for an unsupported tool, so it was cancelled.',
+    APP_SERVER_TOOL_DENIED_ITEM: 'This generation had an unsupported tool or run item, so it was cancelled.',
+    APP_SERVER_TOOL_DENIED_RESULT: 'This generation included an unsupported tool item, so its result was not used.',
+    APP_SERVER_NOT_COMPLETED: 'Codex app-server did not finish the generation. Try again.',
+    APP_SERVER_NO_MODEL_TEXT: 'Codex app-server did not return complete model data.',
+    APP_SERVER_ISOLATION_TOOLS: 'The Codex app-server tool isolation settings did not pass the check, so this connection is disabled.',
+    APP_SERVER_MCP_ENABLED: 'Codex app-server still has an active MCP setting, so generation is disabled.',
+    APP_SERVER_MCP_CONNECTED: 'Codex app-server still has an MCP connection, so generation is disabled.',
+    APP_SERVER_GENERATION_TIMEOUT: 'Codex app-server generation timed out. Use fewer parts and try again.',
+    APP_SERVER_THREAD_MISMATCH: 'The Codex app-server reply had a mismatched job ID, so the connection was stopped.',
+    APP_SERVER_MODEL_DATA_INVALID_KEEP: 'Codex app-server model data did not pass validation. The last successful model is kept.',
+    APP_SERVER_STATE_UNKNOWN: 'Codex app-server could not confirm the job state, so it was cancelled.',
+    APP_SERVER_INIT_FAILED: 'Codex app-server failed to start up. Check the CLI version and the login status.',
+    APP_SERVER_ISOLATION_BROKEN: 'The Codex app-server runtime did not pass the isolation check, so the connection was stopped.',
+    APP_SERVER_NOT_READY: 'The Codex CLI long-running connection is not ready. Check the login and the version, then restart the workbench.',
+  },
+});
+
+/** Every key of the server's sanitized texts. A key that is missing from either side is a type error. */
+export type ServerMessageKey = keyof (typeof SERVER_TEXT)['zh-TW'];
+
+/** A text by key and its parameters. The route or loop renders it with the request language (R20). */
+export interface ServerText {
+  key: ServerMessageKey;
+  params?: Readonly<Record<string, string | number>>;
+}
+
+type TextFn = (params: Readonly<Record<string, string | number>>) => string;
+
+/** Renders one server text in the given language. Pure: the language is always passed in (R54). */
+export function serverText(text: ServerText, lang: Lang): string {
+  const leaf: unknown = SERVER_TEXT[lang][text.key];
+  if (typeof leaf === 'string') return leaf;
+  return (leaf as TextFn)(text.params ?? {});
+}
+
+/** The zh-TW rendering, used for `GenerationError.message` so existing zh-TW assertions keep working. */
+export const serverTextZh = (text: ServerText): string => serverText(text, 'zh-TW');
+
+/**
+ * The model name shown for a CLI without a configured model. Still sent as the zh-TW value: the browser
+ * maps the language-neutral marker only in english-ui Task 4 (R27), so the HUD does not show a raw marker yet.
+ */
+export const CLI_DEFAULT_MODEL: Localized = { 'zh-TW': 'CLI 設定預設', en: 'CLI default' };
